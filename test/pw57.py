@@ -19,17 +19,35 @@ with sync_playwright() as p:
     pg.locator("#newstr-open").click(); pg.wait_for_selector("#transfer-go")
     pg.locator("#transfer-go").click(); pg.wait_for_selector("#transfer-result")
     txt = pg.locator("#transfer-result").inner_text(); print(txt)
-    ok("Wechsel" in txt and "stärker" in txt, "Dialog meldet Wechsel und Entwicklung")
+    ok("Wechsel" in txt and "Nachwuchs" in txt, "Dialog meldet Wechsel und Nachwuchs")
+    ok(pg.locator("#transfer-log .lr-k-row").count() >= 20, f"Liste zeigt {pg.locator('#transfer-log .lr-k-row').count()} Wechsel/Nachwuchsspieler")
+    ok("→" in pg.locator("#transfer-log").inner_text(), "Liste nennt Abgabe- und Zielverein")
     pg.keyboard.press("Escape")
     d1 = state(pg)
-    names1 = sorted(p["n"] for id in ("bl1", "bl2", "bl3") for q in d1["active"][id]["squads"] for p in q["p"])
-    ok(names0 == names1, "dieselben Spieler (Namen bleiben eindeutig, niemand geht verloren oder doppelt)")
-    sizes1 = [len(q["p"]) for q in d1["active"]["bl1"]["squads"]]
-    ok(sizes0 != sizes1 and all(15 <= x <= 25 for x in sizes1), f"Kadergrößen verändert, alle 15–25 ({min(sizes1)}–{max(sizes1)})")
+    all0 = {p["n"]: p for id in ("bl1", "bl2", "bl3") for q in d0["active"][id]["squads"] for p in q["p"]}
+    all1 = [p for id in ("bl1", "bl2", "bl3") for q in d1["active"][id]["squads"] for p in q["p"]]
+    n1 = [p["n"] for p in all1]
+    ok(len(n1) == len(set(n1)), "Spielernamen bleiben eindeutig")
+    gone = [n for n in all0 if n not in set(n1)]
+    ok(len(gone) <= 40, f"nur wenige Abgänge ({len(gone)})")
+    diffs = [p["s"] - all0[p["n"]]["s"] for p in all1 if p["n"] in all0]
+    ok(max(diffs) <= 2 and min(diffs) >= -3, f"Entwicklung langsam: {min(diffs)} bis +{max(diffs)}")
+    ok(sum(1 for x in diffs if x >= 2) < len(diffs) * 0.2, "nur wenige Spieler legen +2 zu")
+    young = [p for p in all1 if p["n"] not in all0]
+    ok(len(young) >= 40 and all(p["a"] <= 19 and p["s"] <= 70 for p in young), f"{len(young)} neue Nachwuchsspieler (Alter ≤ 19)")
+    ok(all(15 <= len(q["p"]) <= 25 for id in ("bl1", "bl2", "bl3") for q in d1["active"][id]["squads"]), "Kader 15–25")
+    ok(len(d1["transferLog"]) == 1 and d1["transferLog"][0]["counts"]["moves"] > 10, "Transferfenster im Stand gespeichert")
     st0 = d0["active"]["bl1"]["strengths"]; st1 = d1["active"]["bl1"]["strengths"]
-    ok(st0 != st1 and max(abs(a - b) for a, b in zip(st0, st1)) <= 8, f"Teamstärken geändert (max. Abweichung {max(abs(a-b) for a,b in zip(st0,st1))})")
-    ok(all(isinstance(s, int) and s == s for s in st1), "Stärken gültig")
-    ok(len(d1["news"]) >= len(d0.get("news", [])), "Nachrichten ergänzt oder unverändert")
+    ok(max(abs(a - b) for a, b in zip(st0, st1)) <= 8, "Teamstärken ändern sich nur leicht")
+    # Kader zeigt Alter und Nachwuchs
+    pg.locator(".lr-tbl .lr-tl").first.click(); pg.wait_for_selector("#club-modal")
+    pg.locator(".lr-k-tab", has_text="Kader").click(); pg.wait_for_selector("#club-squad")
+    ok(pg.locator("#club-youth .lr-k-row").count() >= 1 and pg.locator(".lr-age").count() >= 15, "Vereinsseite: Alter und Nachwuchs-Kasten")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
+    # erneut öffnen: Liste bleibt sichtbar
+    pg.locator("#newstr-open").click(); pg.wait_for_selector("#transfer-log")
+    ok("Letztes Transferfenster" in pg.locator("#transfer-result").inner_text(), "Liste auch beim erneuten Öffnen")
+    pg.keyboard.press("Escape")
     ok(pg.locator("#undo-open").count() == 1, "Rückgängig-Punkt angelegt")
     pg.locator("#undo-open").click(); pg.wait_for_selector("#undo-go"); pg.locator("#undo-go").click()
     d2 = state(pg)
