@@ -11779,6 +11779,9 @@ div.lr-name { display: flex; align-items: center; }
 .lr-bracket div.g span { display: inline-flex; align-items: center; }
 .lr-bracket div.g span:first-child { flex: 1; justify-content: flex-end; text-align: right; }
 .lr-hist-n { display: inline-flex; align-items: center; }
+.lr-k-teaser { display: block; font-size: 12.5px; font-weight: 400; color: var(--chalk-dim); margin-top: 4px; line-height: 1.45; }
+.lr-k-report h3 { font-family: 'Oswald', sans-serif; font-weight: 500; font-size: 20px; margin: 4px 0 10px; }
+.lr-k-report p { font-size: 14.5px; line-height: 1.65; color: var(--chalk); margin: 0 0 12px; }
 .lr-mini-tbl { margin: 6px 0 0; padding-left: 22px; font-size: 13px; }
 .lr-mini-tbl li { padding: 3px 0; }
 .lr-mini-tbl small { color: var(--chalk-dim); margin-left: 8px; }
@@ -18320,6 +18323,148 @@ function searchAll(data, query) {
   return { clubs: clubs.slice(0, 12), players };
 }
 
+/**
+ * Spielbericht automatisch schreiben: Spielverlauf mit Torschützen und Minuten, Halbzeitstand, Karten, Tabellenlage, Stadion/Zuschauer/Schiedsrichter.
+ * Alles hängt nur von den Daten und dem Spielschlüssel ab (gleiche Formulierungen bei jedem Öffnen). Liefert `{title, paragraphs, teaser, text}` oder `null`, wenn das Spiel noch nicht gespielt ist.
+ */
+function buildMatchReport(data, leagueId, md, gi) {
+  const s = data.active && data.active[leagueId];
+  if (!s) return null;
+  const fx = makeFixtures(s.teams.length, s.seed);
+  const pair = fx[md] && fx[md][gi];
+  const res = pair ? parsedResult(s.results, md, gi) : null;
+  if (!res) return null;
+  const raw = s.results[`${md}:${gi}`] || {};
+  const [h, a] = pair;
+  const home = s.teams[h];
+  const away = s.teams[a];
+  const [hg, ag] = res;
+  const key = matchKey(leagueId, s.label, md, gi);
+  let hash = 2166136261;
+  const seedStr = `${key}|${hg}:${ag}|bericht`;
+  for (let i = 0; i < seedStr.length; i++) { hash ^= seedStr.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  const rnd = mulberry32(hash >>> 0);
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+  const lg = LEAGUE_BY_ID[leagueId] ? LEAGUE_BY_ID[leagueId].name : leagueId;
+  const info = (data.matchInfo || {})[key] || {};
+  const ordinal = (m) => `${m}. Minute`;
+
+  // Tore: vorhandene Torschützen übernehmen, fehlende mit festem Zufall ergänzen
+  const goals = [];
+  [["h", hg, s.squads[h]], ["a", ag, s.squads[a]]].forEach(([t, n, sq]) => {
+    const named = (Array.isArray(raw.sc) ? raw.sc : []).filter((g) => g.t === t && g.p).slice(0, n)
+      .map((g) => ({ t, p: g.p, m: g.m > 0 ? g.m : 1 + Math.floor(rnd() * 90) }));
+    makeScorers(sq, n - named.length, rnd).forEach((x) => named.push({ t, p: x.n, m: x.m }));
+    named.forEach((g) => goals.push(g));
+  });
+  goals.sort((x, y) => x.m - y.m);
+  const cards = [
+    ...drawCards(s.squads[h], s.squads[a], key, hg, ag),
+    ...(Array.isArray(info.events) ? info.events.map((e) => ({ k: e.k, t: e.t, p: e.p, m: Number(e.m) || 0 })) : []),
+  ].sort((x, y) => x.m - y.m);
+
+  const rows = computeTable(s.teams, fx, s.results);
+  const rowH = rows.find((r) => r.idx === h);
+  const rowA = rows.find((r) => r.idx === a);
+  const strH = Number(s.strengths[h]) || 0;
+  const strA = Number(s.strengths[a]) || 0;
+  const gap = strH - strA;
+  const winner = hg > ag ? home : ag > hg ? away : null;
+  const loser = hg > ag ? away : ag > hg ? home : null;
+  const wg = Math.max(hg, ag);
+  const lgl = Math.min(hg, ag);
+  const favWon = winner && ((winner === home && gap >= 6) || (winner === away && gap <= -6));
+  const upset = winner && ((winner === home && gap <= -6) || (winner === away && gap >= 6));
+  const dates = seasonDates(s, fx.length);
+  const when = dates[md] ? ` am ${fmtLong(dates[md])}` : "";
+
+  const paragraphs = [];
+  // 1. Einstieg
+  let intro;
+  if (!winner) {
+    intro = hg === 0
+      ? pick([`${home} und ${away} trennten sich im ${md + 1}. Spieltag der ${lg}${when} torlos.`, `Ein Spiel ohne Tore: ${home} und ${away} spielten in der ${lg}${when} 0:0.`])
+      : pick([`${home} und ${away} trennten sich im ${md + 1}. Spieltag der ${lg}${when} ${hg}:${ag}.`, `Keiner konnte sich durchsetzen: ${home} und ${away} teilten sich bei ${hg}:${ag} die Punkte.`, `${home} gegen ${away} endete ${hg}:${ag} – ein Remis, mit dem beide leben können.`]);
+  } else if (upset) {
+    intro = pick([`Überraschung in der ${lg}: ${winner} hat ${loser} ${wg}:${lgl} geschlagen, obwohl ${loser} auf dem Papier der Favorit war.`, `${winner} sorgte${when} für die Überraschung und besiegte ${loser} mit ${wg}:${lgl}.`]);
+  } else if (favWon) {
+    intro = pick([`${winner} hat seine Favoritenrolle bestätigt und ${loser} im ${md + 1}. Spieltag der ${lg} mit ${wg}:${lgl} besiegt.`, `Pflichtaufgabe erfüllt: ${winner} gewann${when} ${wg}:${lgl} gegen ${loser}.`]);
+  } else {
+    intro = pick([`${winner} hat im ${md + 1}. Spieltag der ${lg} ${loser} mit ${wg}:${lgl} bezwungen.`, `${winner} gewann${when} das Duell mit ${loser} ${wg}:${lgl}.`, `Am ${md + 1}. Spieltag setzte sich ${winner} gegen ${loser} mit ${wg}:${lgl} durch.`]);
+  }
+  if (wg - lgl >= 4) intro += pick([" Es war eine klare Angelegenheit.", " Die Partie war früh entschieden."]);
+  else if (hg + ag >= 6) intro += " Das Spiel bot reichlich Tore.";
+  paragraphs.push(intro);
+
+  // 2. Spielverlauf
+  if (goals.length) {
+    let x = 0;
+    let y = 0;
+    const lines = [];
+    const counts = {};
+    goals.forEach((g, i) => {
+      const before = [x, y];
+      if (g.t === "h") x++; else y++;
+      counts[g.p] = (counts[g.p] || 0) + 1;
+      const team = g.t === "h" ? home : away;
+      const mine = g.t === "h" ? x : y;
+      const theirs = g.t === "h" ? y : x;
+      const wasBehind = (g.t === "h" ? before[0] < before[1] : before[1] < before[0]);
+      const wasLevel = before[0] === before[1];
+      let t;
+      if (i === 0) t = pick([`${g.p} brachte ${team} in der ${ordinal(g.m)} in Führung.`, `Den ersten Treffer erzielte ${g.p} für ${team} in der ${ordinal(g.m)}.`, `In der ${ordinal(g.m)} traf ${g.p} zum ${x}:${y} für ${team}.`]);
+      else if (mine === theirs) t = pick([`${g.p} glich in der ${ordinal(g.m)} zum ${x}:${y} aus.`, `Der Ausgleich zum ${x}:${y} fiel in der ${ordinal(g.m)} durch ${g.p}.`]);
+      else if (wasBehind) {
+        t = mine > theirs
+          ? pick([`${g.p} drehte die Partie in der ${ordinal(g.m)} zum ${x}:${y}.`, `Mit dem ${x}:${y} in der ${ordinal(g.m)} ging ${team} durch ${g.p} erstmals in Führung.`])
+          : pick([`${g.p} verkürzte in der ${ordinal(g.m)} auf ${x}:${y}.`, `Der Anschlusstreffer zum ${x}:${y} fiel in der ${ordinal(g.m)} durch ${g.p}.`]);
+      } else if (wasLevel) t = pick([`${g.p} schoss ${team} in der ${ordinal(g.m)} mit dem ${x}:${y} wieder in Front.`, `Nach der ${ordinal(g.m)} führte ${team} durch ${g.p} mit ${x}:${y}.`]);
+      else t = pick([`${g.p} erhöhte in der ${ordinal(g.m)} auf ${x}:${y}.`, `Das ${x}:${y} besorgte ${g.p} in der ${ordinal(g.m)}.`, `In der ${ordinal(g.m)} legte ${g.p} zum ${x}:${y} nach.`]);
+      lines.push(t);
+    });
+    const ph = goals.filter((g) => g.m <= 45);
+    const pause = [ph.filter((g) => g.t === "h").length, ph.filter((g) => g.t === "a").length];
+    lines.splice(Math.min(lines.length, ph.length), 0, `Zur Pause stand es ${pause[0]}:${pause[1]}.`);
+    const hat = Object.keys(counts).filter((p) => counts[p] >= 3);
+    if (hat.length) lines.push(`${hat[0]} gelang mit ${counts[hat[0]]} Toren ein ${counts[hat[0]] >= 4 ? "Viererpack" : "Hattrick"}.`);
+    paragraphs.push(lines.join(" "));
+  }
+
+  // 3. Karten
+  if (cards.length) {
+    const name = (c) => `${c.p} (${c.t === "h" ? home : away}, ${c.m}.)`;
+    const yel = cards.filter((c) => c.k === "gelb");
+    const red = cards.filter((c) => c.k === "rot");
+    const yr = cards.filter((c) => c.k === "gelbrot");
+    const parts = [];
+    const und = (arr) => (arr.length > 1 ? `${arr.slice(0, -1).join(", ")} und ${arr[arr.length - 1]}` : arr[0]);
+    if (yel.length) parts.push(`${yel.length === 1 ? "Die Gelbe Karte sah" : "Gelbe Karten sahen"} ${und(yel.map(name))}`);
+    if (yr.length) parts.push(`${yr.map(name).join(", ")} musste nach Gelb-Rot vom Platz`);
+    if (red.length) parts.push(`${red.map(name).join(", ")} sah die Rote Karte`);
+    paragraphs.push(`${parts.join(". ")}.`);
+  }
+
+  // 4. Tabelle
+  if (rowH && rowA) {
+    const pl = (r) => `Platz ${r.pos} mit ${r.pkt} ${r.pkt === 1 ? "Punkt" : "Punkten"}`;
+    const sp = (r) => `${r.sp} ${r.sp === 1 ? "Spiel" : "Spielen"}`;
+    paragraphs.push(rowH.sp === rowA.sp
+      ? `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH)}, ${away} auf ${pl(rowA)}.`
+      : `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH)}, ${away} nach ${sp(rowA)} auf ${pl(rowA)}.`);
+  }
+
+  // 5. Rahmen
+  const stadium = info.stadium || ((data.clubInfo || {})[home] || {}).stadium || "";
+  const facts = [];
+  if (stadium) facts.push(`Gespielt wurde im ${stadium}`);
+  if (info.att) facts.push(`Zuschauer: ${info.att}`);
+  if (info.ref) facts.push(`Schiedsrichter: ${info.ref}`);
+  if (facts.length) paragraphs.push(`${facts.join(". ")}.`);
+
+  const title = resultHeadline({ h: home, a: away, hg, ag });
+  return { title, paragraphs, teaser: paragraphs[0], text: paragraphs.join("\n\n"), home, away, hg, ag };
+}
+
 /** Meldungen, die sich automatisch aus den Ergebnissen ergeben (letzter gespielter Spieltag je Liga). */
 function autoNews(data, sec) {
   const out = [];
@@ -18687,7 +18832,7 @@ function MatchModal({ data, setData, at, onClose }) {
     gi = (fx[md] || []).findIndex(([h, a]) => (h === ci && a === oi) || (h === oi && a === ci));
   }
   const pair = fx[md] && fx[md][gi];
-  const [tab, setTab] = useState("ticker");
+  const [tab, setTab] = useState("bericht");
   const key = pair ? matchKey(at.leagueId, s.label, md, gi) : "";
   const saved = (data.matchInfo || {})[key] || {};
   const [info, setInfo] = useState({ stadium: saved.stadium || "", att: saved.att || "", ref: saved.ref || "", report: saved.report || "" });
@@ -18707,6 +18852,7 @@ function MatchModal({ data, setData, at, onClose }) {
   const sqH = s.squads[h];
   const sqA = s.squads[a];
   const goals = res ? fillGoals(resRaw.sc, sqH, sqA, res[0], res[1]) : [];
+  const auto = res ? buildMatchReport(data, at.leagueId, md, gi) : null;
   const timeline = [
     ...goals.map((g) => ({ kind: "tor", t: g.t, p: g.p, m: g.m || 0 })),
     ...events.map((e, i) => ({ kind: e.k, t: e.t, p: e.p, m: Number(e.m) || 0, i })),
@@ -18732,7 +18878,7 @@ function MatchModal({ data, setData, at, onClose }) {
   };
   const publish = () => {
     const title = res ? resultHeadline({ h: home, a: away, hg: res[0], ag: res[1] }) : `${home} – ${away}`;
-    newArticle({ title, teaser: `${s.label}, ${md + 1}. Spieltag ${LEAGUE_BY_ID[at.leagueId].name}: ${home} ${res ? `${res[0]}:${res[1]}` : "–:–"} ${away}`, body: info.report.trim() || reportText(), cat: "Spielbericht", team: home, section: sectionOfLeagueId(at.leagueId), date: todayISO() });
+    newArticle({ title, teaser: auto ? auto.teaser : `${s.label}, ${md + 1}. Spieltag ${LEAGUE_BY_ID[at.leagueId].name}: ${home} ${res ? `${res[0]}:${res[1]}` : "–:–"} ${away}`, body: info.report.trim() || (auto ? auto.text : reportText()), cat: "Spielbericht", team: home, section: sectionOfLeagueId(at.leagueId), date: todayISO() });
   };
   const open3d = () => {
     const side = (i) => ({ name: s.teams[i], strength: s.strengths[i], squad: s.squads[i] });
@@ -18767,7 +18913,7 @@ function MatchModal({ data, setData, at, onClose }) {
   const other = fx.flatMap((round, mi) => round.map(([x, y], g2) => ({ mi, g2, x, y }))).find((q) => !(q.mi === md && q.g2 === gi) && ((q.x === h && q.y === a) || (q.x === a && q.y === h)));
   const otherRes = other ? parsedResult(s.results, other.mi, other.g2) : null;
 
-  const tabs = [["ticker", "Ticker"], ["lineup", "Aufstellung"], ["cmp", "Vergleich"], ["info", "Spielinfos"]];
+  const tabs = [["bericht", "Bericht"], ["ticker", "Ticker"], ["lineup", "Aufstellung"], ["cmp", "Vergleich"], ["info", "Spielinfos"]];
   return (
     <Modal onClose={onClose}>
       <div className="lr-k" id="match-modal">
@@ -18780,6 +18926,23 @@ function MatchModal({ data, setData, at, onClose }) {
         <div className="lr-k-tabs">
           {tabs.map(([k, l]) => <button key={k} className="lr-k-tab" data-on={tab === k ? "1" : "0"} onClick={() => setTab(k)}>{l}</button>)}
         </div>
+
+        {tab === "bericht" && (
+          <div className="lr-k-body" id="mr-report-view">
+            {!res && <p className="lr-hint">Das Spiel wurde noch nicht gespielt. Der Spielbericht entsteht von selbst, sobald ein Ergebnis da ist.</p>}
+            {auto && (
+              <article className="lr-k-report">
+                <h3 id="mr-report-title">{auto.title}</h3>
+                {(info.report.trim() ? info.report.trim().split(/\n\n+/) : auto.paragraphs).map((p, i) => <p key={i}>{p}</p>)}
+                <small className="lr-hint">{info.report.trim() ? "Eigener Text (unter „Spielinfos“ bearbeitbar)." : "Automatisch geschrieben aus Ergebnis, Torschützen, Karten und Tabelle."}</small>
+                <div className="lr-modal-foot" style={{ marginTop: 10 }}>
+                  {info.report.trim() && <button className="lr-btn lr-btn-sm" id="mr-report-auto" onClick={() => { setInfo({ ...info, report: "" }); persist({ report: "" }); }}>Automatischen Bericht wiederherstellen</button>}
+                  <button className="lr-btn lr-btn-sm lr-btn-p" id="mr-report-publish" onClick={publish}>Als Artikel veröffentlichen</button>
+                </div>
+              </article>
+            )}
+          </div>
+        )}
 
         {tab === "ticker" && (
           <div className="lr-k-body" id="mr-ticker">
@@ -18876,7 +19039,7 @@ function MatchModal({ data, setData, at, onClose }) {
               <KField label="Schiedsrichter" id="mr-ref" value={info.ref} onChange={(v) => setInfo({ ...info, ref: v })} />
             </div>
             <label className="lr-k-field wide"><span>Spielbericht</span>
-              <textarea className="lr-team-in" id="mr-report" rows={7} value={info.report} placeholder="Eigenen Spielbericht schreiben – leer gelassen entsteht beim Veröffentlichen ein kurzer Bericht aus den Toren."
+              <textarea className="lr-team-in" id="mr-report" rows={7} value={info.report} placeholder="Eigenen Spielbericht schreiben – leer gelassen schreibt die App den Bericht von selbst (Reiter „Bericht“)."
                 onChange={(e) => setInfo({ ...info, report: e.target.value })} />
             </label>
             <div className="lr-modal-foot" style={{ marginTop: 10 }}>
@@ -19024,6 +19187,7 @@ function NewsTab({ data, section, onNew }) {
               {[...results].sort((x, y) => Number(y.sens) - Number(x.sens) || Math.abs(y.hg - y.ag) - Math.abs(x.hg - x.ag)).slice(0, 6).map((r) => (
                 <button key={`${r.leagueId}${r.gi}`} className="lr-k-art" onClick={() => openMatch({ leagueId: r.leagueId, md: r.md, gi: r.gi })}>
                   <small>{r.lg} · {r.md + 1}. Spieltag{r.sens ? " · Sensation" : ""}</small><b>{resultHeadline(r)}</b>
+                  <span className="lr-k-teaser">{(buildMatchReport(data, r.leagueId, r.md, r.gi) || { teaser: "" }).teaser}</span>
                 </button>
               ))}
             </div>
