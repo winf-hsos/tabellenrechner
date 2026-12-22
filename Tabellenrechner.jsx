@@ -11813,6 +11813,11 @@ div.lr-name { display: flex; align-items: center; }
 .lr-bracket div.g span { display: inline-flex; align-items: center; }
 .lr-bracket div.g span:first-child { flex: 1; justify-content: flex-end; text-align: right; }
 .lr-hist-n { display: inline-flex; align-items: center; }
+.lr-home-card { margin-bottom: 16px; }
+.lr-home-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.lr-home-name { display: inline-flex; align-items: center; background: none; border: 0; color: var(--chalk); font-size: 20px; padding: 0; cursor: pointer; }
+.lr-home-name .lr-logo { width: 34px; height: 34px; }
+.lr-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
 .lr-backup-hint { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 9px 12px; border: 1px solid #E8A33D; border-radius: 5px; background: rgba(232,163,61,0.10); font-size: 13px; }
 .lr-backup-hint span { flex: 1; min-width: 200px; }
 .lr-k-teaser { display: block; font-size: 12.5px; font-weight: 400; color: var(--chalk-dim); margin-top: 4px; line-height: 1.45; }
@@ -12778,7 +12783,7 @@ export default function Tabellenrechner() {
         // Nur übernehmen, was zum gespeicherten Stand passt.
         const sec = SECTION_KEYS.indexOf(ui.section) >= 0 ? ui.section : "de";
         setSection(sec);
-        const okTabs = [...COUNTRY[sec].ids, "cup", COUNTRY[sec].euroTab || "euro", "top", "cal", "hist", "news", "clubs", ...(COUNTRY[sec].extraTabs || [])];
+        const okTabs = [...COUNTRY[sec].ids, "cup", COUNTRY[sec].euroTab || "euro", "top", "cal", "hist", "news", "clubs", "home", ...(COUNTRY[sec].extraTabs || [])];
         if (typeof ui.tab === "string" && okTabs.indexOf(ui.tab) >= 0) setTab(ui.tab);
         else if (sec !== "de") setTab(COUNTRY[sec].first);
         if (ui.md && typeof ui.md === "object") setMd({ ...ZERO_MD, ...ui.md });
@@ -13691,6 +13696,8 @@ export default function Tabellenrechner() {
                   style={tab === "top" ? accentVars("#D98C5F") : undefined} onClick={() => setTab("top")}>Torjäger</button>
                 <button className="lr-tab" data-on={tab === "cal" ? "1" : "0"}
                   style={tab === "cal" ? accentVars("#7FB5A0") : undefined} onClick={() => setTab("cal")}>Kalender</button>
+                <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
+                  style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
                 <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
                   style={tab === "news" ? accentVars("#E0B13F") : undefined} onClick={() => setTab("news")}>Nachrichten</button>
                 <button className="lr-tab" data-on={tab === "clubs" ? "1" : "0"} id="tab-clubs"
@@ -13706,6 +13713,8 @@ export default function Tabellenrechner() {
                   style={tab === "tourn" ? accentVars("#E8B84A") : undefined} onClick={() => setTab("tourn")}>Turnier</button>
                 <button className="lr-tab" data-on={tab === "nations" ? "1" : "0"} id="tab-nations"
                   style={tab === "nations" ? accentVars("#5AA9E6") : undefined} onClick={() => setTab("nations")}>Nationen</button>
+                <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
+                  style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
                 <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
                   style={tab === "news" ? accentVars("#E0B13F") : undefined} onClick={() => setTab("news")}>Nachrichten</button>
                 <button className="lr-tab" data-on={tab === "hist" ? "1" : "0"}
@@ -13745,7 +13754,9 @@ export default function Tabellenrechner() {
               style={tab === "cal" ? accentVars("#7FB5A0") : undefined} onClick={() => setTab("cal")}>
               Kalender
             </button>
-            <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
+            <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
+                  style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
+                <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
               style={tab === "news" ? accentVars("#E0B13F") : undefined} onClick={() => setTab("news")}>
               Nachrichten
             </button>
@@ -13921,6 +13932,7 @@ export default function Tabellenrechner() {
       {tab === "cu-manage" && section === "cu" && <CustomTab data={data} setData={setData} logos={allLogos} setLogo={setLogo} />}
       {tab === "tourn" && section === "nt" && <TournamentTab data={data} setData={setData} />}
       {tab === "nations" && section === "nt" && <NationsTab data={data} setData={setData} />}
+      {tab === "home" && <HomeTab data={data} setData={setData} />}
       {tab === "news" && <NewsTab data={data} section={section} onNew={(d) => setEditor(d)} />}
       {tab === "clubs" && <ClubsTab data={data} section={section} />}
 
@@ -20735,6 +20747,109 @@ function Kalender({ data, onJump, section }) {
 /* ================================================================== */
 /*  Historie                                                          */
 /* ================================================================== */
+
+/* ---------------- Mein Verein ---------------- */
+
+/** Startseite „Mein Verein“: für jeden Favoriten Tabellenlage, nächstes und letztes Spiel mit Berichtsanfang, Umfeld in der Tabelle, Torschützen und Titel. */
+function HomeTab({ data, setData }) {
+  const { openClub, openMatch, favorites } = useContext(ClubCtx);
+  const [q, setQ] = useState("");
+  const favs = favorites.map((name) => ({ name, c: findClub(data, name) })).filter((x) => x.c);
+  const found = useMemo(() => (q.trim().length >= 2 ? searchAll(data, q).clubs.filter((c) => favorites.indexOf(c.name) < 0).slice(0, 8) : []), [data, q, favorites]);
+  const toggle = (name) => setData((d) => ({ ...d, favorites: d.favorites.indexOf(name) >= 0 ? d.favorites.filter((x) => x !== name) : [...d.favorites, name] }));
+  return (
+    <div className="lr-wrap" id="home-tab">
+      <div className="lr-k-newshead">
+        <h2 className="lr-sec-h" style={{ margin: 0 }}>Mein Verein</h2>
+        <div className="lr-spacer" />
+        <input className="lr-team-in" id="home-q" style={{ maxWidth: 260 }} placeholder="Verein hinzufügen" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Verein suchen" />
+      </div>
+      {found.length > 0 && (
+        <div className="lr-k-card" id="home-found">
+          {found.map((c) => (
+            <button key={c.name} className="lr-k-art" onClick={() => { toggle(c.name); setQ(""); }}><b><Logo name={c.name} />{c.name}</b><small>{c.lg} · ☆ zu „Mein Verein“ hinzufügen</small></button>
+          ))}
+        </div>
+      )}
+      {!favs.length && <p className="lr-empty" id="home-empty">Noch kein Lieblingsverein. Suche oben einen Verein und füge ihn hinzu – oder tippe auf einer Vereinsseite auf „☆ Favorit“. Hier siehst du dann Tabellenplatz, nächstes und letztes Spiel, Berichte, Torschützen und Titel auf einen Blick.</p>}
+      {favs.map(({ name, c }) => {
+        const { s, i } = c;
+        const fx = makeFixtures(s.teams.length, s.seed);
+        const rows = computeTable(s.teams, fx, s.results);
+        const row = rows.find((r) => r.idx === i);
+        const games = clubGames(s, i);
+        const next = games.find((g) => !g.res);
+        const last = [...games].reverse().find((g) => g.res);
+        const rep = last ? buildMatchReport(data, c.id, last.md, last.gi) : null;
+        const around = rows.slice(Math.max(0, Math.min(row.pos - 3, rows.length - 5)), Math.max(0, Math.min(row.pos - 3, rows.length - 5)) + 5);
+        const scorers = scorerList(seasonGames(s, fx), squadIndex([s])).filter((x) => x.verein === name).slice(0, 3);
+        const titles = clubTitles(data.history, name);
+        return (
+          <section key={name} className="lr-k-card lr-home-card" data-club={name} style={accentVars(c.lg.accent)}>
+            <div className="lr-home-head">
+              <button className="lr-home-name" onClick={() => openClub(name)}><Logo name={name} /><b>{name}</b></button>
+              <span className="lr-hint">{c.lg.name} · {s.label}</span>
+              <div className="lr-spacer" />
+              <button className="lr-btn lr-btn-sm" aria-label={`${name} entfernen`} title="Aus „Mein Verein“ entfernen" onClick={() => toggle(name)}>★ entfernen</button>
+            </div>
+            <div className="lr-k-stats">
+              <div><b>{row.pos}.</b><span>Platz</span></div>
+              <div><b>{row.pkt}</b><span>Punkte</span></div>
+              <div><b>{row.sp}</b><span>Spiele</span></div>
+              <div><b>{row.s}-{row.u}-{row.n}</b><span>S-U-N</span></div>
+              <div><b>{row.t}:{row.gt}</b><span>Tore</span></div>
+              <div><b>{s.strengths[i]}</b><span>Stärke</span></div>
+            </div>
+            <div style={{ margin: "8px 0" }}><Form form={row.form} /></div>
+            <div className="lr-home-grid">
+              <div>
+                <small className="lr-hint">Nächstes Spiel</small>
+                {next ? (
+                  <button className="lr-k-match" id="home-next" onClick={() => openMatch({ leagueId: c.id, md: next.md, gi: next.gi })}>
+                    <span>{next.home ? name : s.teams[next.opp]}</span><b>–:–</b><span>{next.home ? s.teams[next.opp] : name}</span>
+                  </button>
+                ) : <p className="lr-hint">Keine offenen Spiele mehr.</p>}
+                {next && <small className="lr-hint">{next.md + 1}. Spieltag{next.date ? ` · ${fmtLong(next.date)}` : ""}</small>}
+                <div style={{ height: 10 }} />
+                <small className="lr-hint">Letztes Spiel</small>
+                {last ? (
+                  <>
+                    <button className="lr-k-match" id="home-last" onClick={() => openMatch({ leagueId: c.id, md: last.md, gi: last.gi })}>
+                      <span>{last.home ? name : s.teams[last.opp]}</span><b>{last.hg}:{last.ag}</b><span>{last.home ? s.teams[last.opp] : name}</span>
+                    </button>
+                    {rep && <p className="lr-k-teaser" id="home-report" style={{ fontSize: 13.5, color: "var(--chalk)" }}>{rep.teaser} <button className="lr-str-btn" onClick={() => openMatch({ leagueId: c.id, md: last.md, gi: last.gi })}>Bericht lesen</button></p>}
+                  </>
+                ) : <p className="lr-hint">Noch kein Spiel gespielt.</p>}
+              </div>
+              <div>
+                <small className="lr-hint">Tabelle im Umfeld</small>
+                <table className="lr-tbl" id="home-around"><tbody>
+                  {around.map((r) => (
+                    <tr key={r.idx} data-me={r.idx === i ? "1" : "0"} style={r.idx === i ? { background: "var(--accent-tint)", fontWeight: 600 } : undefined}>
+                      <td className="pos">{r.pos}</td>
+                      <td className="name"><Logo name={r.name} />{r.name}</td>
+                      <td>{r.sp}</td><td className="pkt">{r.pkt}</td>
+                    </tr>
+                  ))}
+                </tbody></table>
+              </div>
+            </div>
+            <div className="lr-home-grid" style={{ marginTop: 10 }}>
+              <div>
+                <small className="lr-hint">Torschützen</small>
+                {scorers.length ? scorers.map((x) => <div className="lr-k-row" key={x.name}><PlayerLink name={x.name} /><b>{x.tore}</b></div>) : <p className="lr-hint">Noch keine Tore.</p>}
+              </div>
+              <div>
+                <small className="lr-hint">Titel</small>
+                {titles.total ? titles.list.map((t) => <div className="lr-k-row" key={t.comp}><span>🏆 {t.comp}</span><b>{t.seasons.length}×</b></div>) : <p className="lr-hint">Noch kein Titel gewonnen.</p>}
+              </div>
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 /* ---------------- Statistik aus der Historie ---------------- */
 
