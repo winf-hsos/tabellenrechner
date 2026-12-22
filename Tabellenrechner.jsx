@@ -10078,7 +10078,8 @@ const isYouth = (pl) => ageOf(pl) <= 20;
  * ein bis zwei Nachwuchsspieler (16–19 Jahre, deutlich schwächer als die Stammelf). Zu große Kader trennen sich vom ältesten Reservisten.
  * Gibt `{data, moves, youth, retired, grown, fell}` zurück; `rnd` (Standard `Math.random`) macht den Ablauf testbar.
  */
-function transferWindow(d, ids, rnd) {
+function transferWindow(d, allIds, rnd) {
+  let ids = allIds;
   const R = rnd || Math.random;
   const active = { ...d.active };
   const moves = [];
@@ -10096,9 +10097,10 @@ function transferWindow(d, ids, rnd) {
     }
     return null;
   };
+  const sqMap = {};
+  ids = ids.filter((id) => d.active[id] && d.active[id].squads);
   ids.forEach((id) => {
     const s = d.active[id];
-    if (!s || !s.squads) return;
     // 1) ein Jahr älter, Entwicklung nach Alter
     let squads = s.squads.map((q) => {
       const p = q.p.map((pl) => {
@@ -10133,6 +10135,35 @@ function transferWindow(d, ids, rnd) {
         : i === to ? autoLineup({ ...q, p: [...q.p, { ...pl, b: true }] }) : q));
       moves.push({ id, name: pl.n, p: pl.p, str: pl.s, age: ageOf(pl), from: s.teams[from], to: s.teams[to] });
     }
+    sqMap[id] = squads;
+  });
+  // 2b) internationale Wechsel: zwischen Klubs verschiedener Länder, bevorzugt in gleich starke oder stärkere Ligen
+  const countryOf = (id) => sectionOfLeagueId(id);
+  const lvl = (id) => { const a = sqMap[id].map((q) => squadStrength(q)); return a.reduce((x, y) => x + y, 0) / (a.length || 1); };
+  const lvls = Object.fromEntries(ids.map((id) => [id, lvl(id)]));
+  const clubs = ids.flatMap((id) => sqMap[id].map((_, i) => ({ id, i })));
+  const intl = Math.round(clubs.length * 0.35);
+  let intlDone = 0;
+  for (let k = 0; k < intl * 3 && intlDone < intl; k++) {
+    const a = clubs[Math.floor(R() * clubs.length)];
+    const b = clubs[Math.floor(R() * clubs.length)];
+    if (countryOf(a.id) === countryOf(b.id)) continue;
+    // in eine deutlich schwächere Liga wechseln nur selten
+    if (lvls[b.id] < lvls[a.id] - 6 && R() < 0.8) continue;
+    const A = sqMap[a.id][a.i];
+    const B = sqMap[b.id][b.i];
+    if (A.p.length <= 15 || B.p.length >= 25) continue;
+    const cand = A.p.filter((pl) => pl.b || R() < 0.35);
+    if (!cand.length) continue;
+    const pl = cand[Math.floor(R() * cand.length)];
+    sqMap[a.id] = sqMap[a.id].map((q, j) => (j === a.i ? autoLineup({ ...q, p: q.p.filter((x) => x.n !== pl.n) }) : q));
+    sqMap[b.id] = sqMap[b.id].map((q, j) => (j === b.i ? autoLineup({ ...q, p: [...q.p, { ...pl, b: true }] }) : q));
+    moves.push({ id: b.id, fromId: a.id, name: pl.n, p: pl.p, str: pl.s, age: ageOf(pl), from: d.active[a.id].teams[a.i], to: d.active[b.id].teams[b.i], intl: true });
+    intlDone++;
+  }
+  ids.forEach((id) => {
+    const s = d.active[id];
+    let squads = sqMap[id];
     // 3) Nachwuchs, Abgänge der Ältesten
     squads = squads.map((q, i) => {
       let p = q.p;
@@ -10158,14 +10189,16 @@ function transferWindow(d, ids, rnd) {
     });
     active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
   });
-  const big = moves.filter((m) => m.str >= 78).sort((a, b) => b.str - a.str).slice(0, 8);
+  const big = moves.filter((m) => m.str >= (m.intl ? 74 : 78)).sort((a, b) => b.str - a.str).slice(0, 10);
   big.forEach((m) => news.push({
     id: newId("a"), title: `${m.name} wechselt zu ${m.to}`, teaser: `${m.from} → ${m.to}`,
-    body: `${m.name} (${POS_NAMES[m.p] || m.p}, ${m.age} Jahre, Stärke ${m.str}) verlässt ${m.from} und schließt sich ${m.to} an.`,
+    body: `${m.name} (${POS_NAMES[m.p] || m.p}, ${m.age} Jahre, Stärke ${m.str}) verlässt ${m.from} und schließt sich ${m.to} an.${m.intl ? " Ein internationaler Wechsel." : ""}`,
     date: todayISO(), cat: "Transfer", section: sectionOfLeagueId(m.id), team: m.to, pinned: false, img: "",
   }));
   const label = (d.active[ids[0]] && d.active[ids[0]].label) || "";
-  const entry = { date: todayISO(), label, moves, youth: youth.filter((y) => y.str >= 45).slice(0, 40), retired: retired.slice(0, 40), counts: { moves: moves.length, youth: youth.length, retired: retired.length } };
+  const intlMoves = moves.filter((m) => m.intl);
+  const keep = [...intlMoves, ...moves.filter((m) => !m.intl).sort((a, b) => b.str - a.str).slice(0, 80)];
+  const entry = { date: todayISO(), label, moves: keep, youth: youth.filter((y) => y.str >= 45).slice(0, 40), retired: retired.slice(0, 40), counts: { moves: moves.length, intl: intlMoves.length, youth: youth.length, retired: retired.length } };
   const log = [entry, ...((d.transferLog || []).slice(0, 4))];
   return { data: { ...d, active, news: [...news, ...(d.news || [])], transferLog: log }, moves, youth, retired, grown, fell };
 }
@@ -14745,17 +14778,18 @@ export default function Tabellenrechner() {
             dem Saisonwechsel unverändert.
           </p>
           <p id="transfer-info">
-            <b>Transfers &amp; Entwicklung:</b> Alle werden ein Jahr älter; junge Spieler wachsen langsam (höchstens +2), ältere bauen ab.
-            In jeder Liga wechseln mehrere Spieler zu anderen Klubs (die Liste siehst du hier, große Wechsel erscheinen als Nachricht), und jeder Klub holt Nachwuchsspieler.
+            <b>Transfers &amp; Entwicklung (alle Länder):</b> Alle werden ein Jahr älter; junge Spieler wachsen langsam (höchstens +2), ältere bauen ab.
+            In jeder Liga wechseln mehrere Spieler zu anderen Klubs, dazu internationale Wechsel zwischen Klubs verschiedener Länder (die Liste siehst du hier, große Wechsel erscheinen als Nachricht), und jeder Klub holt Nachwuchsspieler.
           </p>
           {(() => {
             const log = (data.transferLog || [])[0];
             if (!log) return null;
-            const row = (m, i) => <div className="lr-k-row" key={i}><span><PlayerLink name={m.name} /> <em>{POS_NAMES[m.p] || m.p}, {m.age} J.</em></span><span><Logo name={m.from} /> {m.from} → <Logo name={m.to} /> {m.to} <b>{m.str}</b></span></div>;
+            const row = (m, i) => <div className="lr-k-row" key={i}><span><PlayerLink name={m.name} /> <em>{POS_NAMES[m.p] || m.p}, {m.age} J.</em></span><span>{m.intl ? <span className="lr-flag">{secFlag(sectionOfLeagueId(m.fromId))} </span> : null}<Logo name={m.from} /> {m.from} → {m.intl ? <span className="lr-flag">{secFlag(sectionOfLeagueId(m.id))} </span> : null}<Logo name={m.to} /> {m.to} <b>{m.str}</b></span></div>;
             return (
               <div id="transfer-log" style={{ maxHeight: 320, overflowY: "auto", margin: "8px 0" }}>
-                <p className="lr-hint" id="transfer-result">{modal.transfers || `Letztes Transferfenster (${log.label})`}: {log.counts.moves} Wechsel, {log.counts.youth} neue Nachwuchsspieler, {log.counts.retired} Abgänge der ältesten Reservisten.</p>
-                <div className="lr-k-card"><small>Wechsel (nach Stärke)</small>{[...log.moves].sort((x, y) => y.str - x.str).map(row)}</div>
+                <p className="lr-hint" id="transfer-result">{modal.transfers || `Letztes Transferfenster (${log.label})`}: {log.counts.moves} Wechsel (davon {log.counts.intl || 0} international), {log.counts.youth} neue Nachwuchsspieler, {log.counts.retired} Abgänge der ältesten Reservisten.</p>
+                {log.moves.some((m) => m.intl) && <div className="lr-k-card" id="transfer-intl"><small>Internationale Wechsel</small>{log.moves.filter((m) => m.intl).sort((x, y) => y.str - x.str).map(row)}</div>}
+                <div className="lr-k-card"><small>Wechsel im eigenen Land (die stärksten)</small>{log.moves.filter((m) => !m.intl).sort((x, y) => y.str - x.str).map(row)}</div>
                 {log.youth.length > 0 && <div className="lr-k-card"><small>Neue Nachwuchsspieler</small>{log.youth.map((y, i) => <div className="lr-k-row" key={i}><span>{y.name} <em>{POS_NAMES[y.p] || y.p}, {y.age} J.</em></span><span><Logo name={y.club} /> {y.club} <b>{y.str}</b></span></div>)}</div>}
               </div>
             );
@@ -14764,7 +14798,7 @@ export default function Tabellenrechner() {
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
             <button className="lr-btn" id="transfer-go" onClick={() => {
               makePoint("Transfers & Entwicklung");
-              const res = transferWindow(data, COUNTRY[section].ids);
+              const res = transferWindow(data, Object.keys(data.active).filter((k) => k.indexOf("cu_") !== 0));
               setData(res.data);
               setModal({ type: "newstr", transfers: `Neues Transferfenster: ${res.grown} Spieler stärker, ${res.fell} schwächer` });
             }}>Transfers &amp; Entwicklung</button>
