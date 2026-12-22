@@ -11439,6 +11439,8 @@ const CSS = `
 
 .lr-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: 34px; align-items: start; }
 @media (max-width: 900px) { .lr-grid { grid-template-columns: 1fr; gap: 30px; } }
+.lr-grid > * { min-width: 0; }
+.lr-k-chips { flex-wrap: wrap; }
 
 .lr-md-date { font-size: 12px; color: var(--chalk-dim); font-family: 'IBM Plex Sans', sans-serif; margin-top: 1px; }
 .lr-slot {
@@ -11462,7 +11464,7 @@ const CSS = `
 .lr-sec-h { font-size: 15px; letter-spacing: 0.03em; padding-bottom: 10px; border-bottom: 1px solid var(--line-2); margin-bottom: 4px; }
 .lr-hint { font-size: 11px; color: var(--chalk-dim); padding: 8px 0 2px; line-height: 1.5; margin: 0; }
 
-.lr-game { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.lr-game { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .lr-game-h { text-align: right; }
 .lr-game-a { text-align: left; }
 .lr-name { font-size: 14px; line-height: 1.25; }
@@ -11547,7 +11549,11 @@ const CSS = `
 .lr-lose { color: var(--chalk-dim); }
 @media (max-width: 560px) {
   .lr-game { gap: 6px; }
-  .lr-name { font-size: 13px; }
+  .lr-game-h, .lr-game-a { min-width: 0; }
+  .lr-game .lr-meta { flex-wrap: wrap; gap: 4px; }
+  .lr-game .lr-logo { width: 26px; height: 26px; margin-right: 6px; }
+  .lr-game-h .lr-logo { margin: 0 0 0 6px; }
+  .lr-name { font-size: 13px; overflow-wrap: anywhere; }
   .lr-step { display: none; }
 }
 
@@ -11562,19 +11568,51 @@ const CSS = `
 .lr-champ-box { border: 1px solid var(--accent); border-radius: 4px; padding: 18px; margin: 20px 0; background: var(--accent-tint); }
 .lr-champ-box .disp { font-size: 24px; }
 
-.lr-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-.lr-tbl th { text-align: right; font-weight: 500; font-size: 11px; color: var(--chalk-dim); padding: 0 0 8px; border-bottom: 1px solid var(--line-2); letter-spacing: 0.03em; }
+.lr-tbl { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.lr-tbl th { text-align: center; font-weight: 500; font-size: 12px; color: var(--chalk-dim); padding: 0 4px 10px; border-bottom: 1px solid var(--line-2); letter-spacing: 0.03em; }
 .lr-tbl th:nth-child(2) { text-align: left; }
-.lr-tbl td { padding: 6px 0; border-bottom: 1px solid var(--line); text-align: right; }
-.lr-tbl td.name { text-align: left; padding-left: 10px; }
+.lr-tbl td { padding: 9px 4px; border-bottom: 1px solid var(--line); text-align: center; min-width: 30px; }
+.lr-tbl tbody tr:nth-child(even) { background: rgba(233,229,216,0.035); }
+.lr-tbl td.name { text-align: left; padding-left: 10px; font-weight: 500; }
 .lr-tbl td.pos { width: 34px; color: var(--chalk-dim); padding-left: 8px; position: relative; }
 .lr-tbl td.pos::before { content: ""; position: absolute; left: 0; width: 3px; height: 22px; margin-top: -1px; border-radius: 2px; background: var(--zc, transparent); }
-.lr-tbl td.pkt { font-weight: 600; padding-left: 8px; }
+.lr-tbl td.pkt { font-weight: 700; font-size: 16px; padding-left: 8px; min-width: 40px; }
 .lr-tbl td.str { color: var(--chalk-dim); font-size: 12px; }
-.lr-tbl tbody tr:hover { background: rgba(233,229,216,0.04); }
+.lr-tbl tbody tr:hover { background: rgba(233,229,216,0.07); }
+.lr-tblbig-wrap { overflow-x: auto; margin-top: 8px; }
+.lr-tbl-big { font-size: 18px; min-width: 760px; }
+.lr-tbl-big th { font-size: 14px; padding: 0 8px 12px; position: sticky; top: 0; background: var(--board-2); }
+.lr-tbl-big td { padding: 12px 8px; min-width: 44px; }
+.lr-tbl-big td.pos { width: 52px; font-size: 17px; }
+.lr-tbl-big td.pkt { font-size: 21px; min-width: 58px; }
+.lr-tbl-big td.str { font-size: 15px; }
+.lr-tbl-big .lr-logo { width: 36px; height: 36px; margin: -9px 14px -9px 0; }
+.lr-tbl-big td.name { font-size: 19px; }
+.lr-modal:has(> .lr-tblbig) { max-width: 1100px; }
 .lr-form { display: inline-flex; gap: 2px; margin-left: 8px; vertical-align: middle; }
 .lr-form i { width: 6px; height: 6px; border-radius: 50%; display: block; }
 @media (max-width: 560px) { .lr-hide-sm { display: none; } }
+@media (max-width: 560px) {
+  .lr-tbl { font-size: 13.5px; }
+  .lr-tbl td { padding: 8px 2px; min-width: 22px; }
+  .lr-tbl th { padding: 0 2px 8px; }
+  .lr-tbl td.name { padding-left: 6px; }
+  .lr-tbl td.pos { width: 26px; padding-left: 6px; }
+  .lr-tbl td.pkt { min-width: 30px; font-size: 15px; padding-left: 4px; }
+  .lr-tbl .lr-logo { width: 24px; height: 24px; margin: -6px 7px -6px 0; }
+  .lr-tbl:not(.lr-tbl-big) { table-layout: fixed; }
+  .lr-tbl:not(.lr-tbl-big) .c-pos { width: 30px; }
+  .lr-tbl:not(.lr-tbl-big) .c-sp { width: 34px; }
+  .lr-tbl:not(.lr-tbl-big) .c-diff { width: 42px; }
+  .lr-tbl:not(.lr-tbl-big) .c-pkt { width: 40px; }
+  .lr-tbl:not(.lr-tbl-big) td.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lr-tbl:not(.lr-tbl-big) .lr-form { display: none; }
+  .lr-tbl-big { font-size: 16px; min-width: 640px; }
+  .lr-tbl-big td { padding: 11px 6px; }
+  .lr-tbl-big td.name { font-size: 16px; }
+  .lr-tbl-big .lr-logo { width: 30px; height: 30px; }
+  .lr-tbl-big .lr-hide-sm { display: table-cell; }
+}
 
 .lr-top-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
   gap: 8px 40px; margin-top: 4px; }
@@ -11684,7 +11722,7 @@ const CSS = `
 .lr-logo-big-n { font-family: 'Oswald', sans-serif; font-size: 22px; color: var(--chalk); text-align: center; }
 .lr-logo { width: 20px; height: 20px; object-fit: contain; vertical-align: middle; margin-right: 8px; flex: none; }
 div.lr-name { display: flex; align-items: center; }
-.lr-tbl .lr-logo { width: 23px; height: 23px; margin: -6px 8px -6px 0; }
+.lr-tbl .lr-logo { width: 27px; height: 27px; margin: -7px 10px -7px 0; }
 .lr-game .lr-logo { width: 32px; height: 32px; margin-right: 10px; }
 .lr-game-h .lr-name { justify-content: flex-end; }
 .lr-game-h .lr-logo { order: 2; margin: 0 0 0 10px; }
@@ -11853,23 +11891,24 @@ function TeamMeta({ rank, strength, onStrength, onOpen, onKader, onSet, name }) 
   );
 }
 
-function Table({ rows, leagueId, strengths, compact, tags }) {
+function Table({ rows, leagueId, strengths, compact, tags, big }) {
   const n = rows.length;
+  const hide = big ? "" : "lr-hide-sm";
   return (
     <>
-      <table className="lr-tbl">
+      <table className={big ? "lr-tbl lr-tbl-big" : "lr-tbl"}>
         <thead>
           <tr>
-            <th style={{ textAlign: "left", paddingLeft: 8 }}>#</th>
+            <th className="c-pos" style={{ textAlign: "left", paddingLeft: 8 }}>#</th>
             <th>Mannschaft</th>
-            {strengths ? <th className="lr-hide-sm">Stk</th> : null}
-            <th>Sp</th>
-            <th className="lr-hide-sm">S</th>
-            <th className="lr-hide-sm">U</th>
-            <th className="lr-hide-sm">N</th>
-            <th className="lr-hide-sm">Tore</th>
-            <th>Diff</th>
-            <th>Pkt</th>
+            {strengths ? <th className={hide}>Stk</th> : null}
+            <th className="c-sp">Sp</th>
+            <th className={hide}>S</th>
+            <th className={hide}>U</th>
+            <th className={hide}>N</th>
+            <th className={hide}>Tore</th>
+            <th className="c-diff">Diff</th>
+            <th className="c-pkt">Pkt</th>
           </tr>
         </thead>
         <tbody>
@@ -11878,14 +11917,14 @@ function Table({ rows, leagueId, strengths, compact, tags }) {
             return (
               <tr key={r.idx != null ? r.idx : r.name}>
                 <td className="pos" style={{ "--zc": z ? ZONE_META[z].color : "transparent" }}>{r.pos}</td>
-                <td className="name"><Logo name={r.name} /><TeamLink name={r.name} />{tags && tags[r.idx] ? <span className="lr-ctag">{tags[r.idx]}</span> : null}{!compact && <Form form={r.form} />}</td>
-                {strengths ? <td className="str lr-hide-sm">{strengths[r.idx]}</td> : null}
-                <td>{r.sp}</td>
-                <td className="lr-hide-sm">{r.s}</td>
-                <td className="lr-hide-sm">{r.u}</td>
-                <td className="lr-hide-sm">{r.n}</td>
-                <td className="lr-hide-sm">{r.t}:{r.gt}</td>
-                <td>{r.diff > 0 ? `+${r.diff}` : r.diff}</td>
+                <td className="name"><Logo name={r.name} /><TeamLink name={r.name} />{tags && tags[r.idx] ? <span className="lr-ctag">{tags[r.idx]}</span> : null}{(!compact || big) && <Form form={r.form} />}</td>
+                {strengths ? <td className={`str ${hide}`}>{strengths[r.idx]}</td> : null}
+                <td className="c-sp">{r.sp}</td>
+                <td className={hide}>{r.s}</td>
+                <td className={hide}>{r.u}</td>
+                <td className={hide}>{r.n}</td>
+                <td className={hide}>{r.t}:{r.gt}</td>
+                <td className="c-diff">{r.diff > 0 ? `+${r.diff}` : r.diff}</td>
                 <td className="pkt">{r.pkt}</td>
               </tr>
             );
@@ -13759,7 +13798,7 @@ export default function Tabellenrechner() {
             </section>
 
             <section>
-              <h2 className="lr-sec-h">Tabelle</h2>
+              <h2 className="lr-sec-h">Tabelle <button className="lr-btn lr-btn-sm" id="tbl-big-open" style={{ float: "right", textTransform: "none" }} onClick={() => setModal({ type: "tablebig" })} title="Tabelle groß und übersichtlich anzeigen">Groß anzeigen</button></h2>
               <div className="lr-k-chips" role="group" aria-label="Tabellenansicht">
                 {[["all", "Gesamt"], ["home", "Heim"], ["away", "Auswärts"], ["first", "Hinrunde"], ["second", "Rückrunde"]].map(([k, l]) => (
                   <button key={k} className="lr-k-chip" id={`tbl-${k}`} data-on={tblMode === k ? "1" : "0"} onClick={() => setTblMode(k)}>{l}</button>
@@ -14370,6 +14409,25 @@ export default function Tabellenrechner() {
           <div className="lr-modal-foot">
             <button className="lr-btn" disabled={!!seasonRun} onClick={() => setModal(null)}>Abbrechen</button>
             <button className="lr-btn lr-btn-p" id="everything-go" disabled={!!seasonRun} onClick={playEverything}>Alles durchspielen</button>
+          </div>
+        </Modal>
+      )}
+
+      {modal && modal.type === "tablebig" && (
+        <Modal onClose={() => setModal(null)}>
+          <div className="lr-tblbig" id="tbl-big">
+            <h2>{league.name} · {season.label}</h2>
+            <div className="lr-k-chips" role="group" aria-label="Tabellenansicht">
+              {[["all", "Gesamt"], ["home", "Heim"], ["away", "Auswärts"], ["first", "Hinrunde"], ["second", "Rückrunde"]].map(([k, l]) => (
+                <button key={k} className="lr-k-chip" data-on={tblMode === k ? "1" : "0"} onClick={() => setTblMode(k)}>{l}</button>
+              ))}
+            </div>
+            <div className="lr-tblbig-wrap">
+              {tblMode === "all"
+                ? <Table rows={rows} leagueId={league.id} strengths={season.strengths} big />
+                : <Table rows={partialTable(season.teams, fixtures, season.results, tblMode)} leagueId="partial" strengths={season.strengths} big />}
+            </div>
+            <div className="lr-modal-foot"><button className="lr-btn lr-btn-p" onClick={() => setModal(null)}>Schließen</button></div>
           </div>
         </Modal>
       )}
