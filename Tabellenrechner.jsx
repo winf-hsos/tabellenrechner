@@ -18615,7 +18615,7 @@ function buildMatchReport(data, leagueId, md, gi) {
     const pl = (r, i) => `Platz ${r.pos} mit ${r.pkt} ${r.pkt === 1 ? "Punkt" : "Punkten"}${posBefore(i) && posBefore(i) !== r.pos ? ` (zuvor Platz ${posBefore(i)})` : ""}`;
     const sp = (r) => `${r.sp} ${r.sp === 1 ? "Spiel" : "Spielen"}`;
     let tab = rowH.sp === rowA.sp
-      ? `Nach dem ${md + 1}. Spieltag steht ${home} auf ${pl(rowH, h)}, ${away} auf ${pl(rowA, a)}.`
+      ? `Nach dem ${md + 1}. Spieltag steht ${home} in der Tabelle auf ${pl(rowH, h)}, ${away} auf ${pl(rowA, a)}.`
       : `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH, h)}, ${away} nach ${sp(rowA)} auf ${pl(rowA, a)}.`;
     const lead = [[rowH, h, home], [rowA, a, away]].find(([r, i]) => r.pos === 1 && posBefore(i) && posBefore(i) !== 1);
     if (lead) tab += ` ${lead[2]} übernimmt damit die Tabellenführung.`;
