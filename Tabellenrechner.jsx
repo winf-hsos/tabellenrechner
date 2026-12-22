@@ -10231,7 +10231,7 @@ function freshData() {
     const sn = newSeason(l.teams, l.teams.map((n) => TEAM_START[n]), "2026/27", defaultStart(l.id, "2026/27"));
     active[l.id] = canRealSchedule(sn, l.id) ? applyRealSchedule(sn, l.id, false) : sn;
   });
-  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
+  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], eternalBase: {}, clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
     regional: [] };
 }
 
@@ -10248,7 +10248,7 @@ function normalize(d0) {
       [id, s && Array.isArray(s.teams) ? { ...s, teams: s.teams.map(alias) } : s])),
     regional: Array.isArray(d0.regional) ? d0.regional.map((c) => ({ ...c, name: alias(c.name) })) : d0.regional,
   };
-  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), transferLog: Array.isArray(d.transferLog) ? d.transferLog : [], clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
+  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), transferLog: Array.isArray(d.transferLog) ? d.transferLog : [], eternalBase: normObj(d.eternalBase), clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
   // Vereine, für die inzwischen eine echte Kaderliste dazugekommen ist, bekommen sie
   // nachträglich — aber jeder nur einmal, damit eigene Änderungen erhalten bleiben.
   out.regional = Array.isArray(d.regional) ? d.regional : []; // alter Regionalliga-Topf, nur noch aufbewahrt
@@ -12855,6 +12855,26 @@ function compactHistoryEntry(h) {
   if (h.groups) out.groups = [];
   return out;
 }
+/**
+ * Ewige Tabelle: beim Verkürzen eines Eintrags gehen die vollen Tabellenzeilen verloren. Damit „alle Saisons“ in die ewige Tabelle zählen, werden sie vorher je Liga
+ * (`base[leagueId] = {saisons, clubs: {Verein: [Saisons, Sp, S, U, N, Tore, Gegentore, Punkte]}}`) aufsummiert. Gibt die neue Basis zurück.
+ */
+function foldEternal(base, oldHist, newHist) {
+  const out = { ...(base || {}) };
+  oldHist.forEach((h, i) => {
+    const n = newHist[i];
+    if (!n || h.compact || !n.compact || !Array.isArray(h.table) || !h.table.length || h.table[0].sp == null) return;
+    const b = out[h.leagueId] ? { saisons: out[h.leagueId].saisons, clubs: { ...out[h.leagueId].clubs } } : { saisons: 0, clubs: {} };
+    b.saisons++;
+    h.table.forEach((r) => {
+      const c = (b.clubs[r.name] || [0, 0, 0, 0, 0, 0, 0, 0]).slice();
+      c[0]++; c[1] += r.sp || 0; c[2] += r.s || 0; c[3] += r.u || 0; c[4] += r.n || 0; c[5] += r.t || 0; c[6] += r.gt || 0; c[7] += r.pkt || 0;
+      b.clubs[r.name] = c;
+    });
+    out[h.leagueId] = b;
+  });
+  return out;
+}
 /** Die neuesten `neu` Einträge (aus dem aktuellen Lauf) verkürzen, außer denen der letzten `behalten` Saisons. */
 function compactBatchHistory(history, neu, behalten) {
   const labels = [];
@@ -13634,6 +13654,7 @@ export default function Tabellenrechner() {
             final = { ...cur, history: compactBatchHistory(cur.history, neu, behalten) };
             if (JSON.stringify(final).length < 4000000) break;
           }
+          final = { ...final, eternalBase: foldEternal(final.eternalBase, cur.history, final.history) };
           // Reicht das nicht (sehr viele Saisons über mehrere Läufe), fallen die allerältesten Einträge weg.
           let guard = 0;
           while (JSON.stringify(final).length >= 4000000 && final.history.length > 500 && guard++ < 12) {
@@ -13692,7 +13713,7 @@ export default function Tabellenrechner() {
         };
         if (canRealSchedule(active[id], id)) active[id] = applyRealSchedule(active[id], id, false);
       });
-      return { ...d, active, conquest: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } };
+      return { ...d, active, conquest: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], eternalBase: {}, euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } };
     });
     setMd(ZERO_MD);
     setCupRound(0);
@@ -14358,7 +14379,7 @@ export default function Tabellenrechner() {
 
       {tab === "hist" && (
         <div className="lr-wrap">
-          <Historie history={sectionHistory(data.history, section)} section={section} open={openHist} setOpen={setOpenHist}
+          <Historie eternalBase={data.eternalBase || {}} history={sectionHistory(data.history, section)} section={section} open={openHist} setOpen={setOpenHist}
             onExport={exportJson} onBackup={() => setModal({ type: "backup" })} onReset={() => setModal({ type: "reset" })}
             onRestart={() => setModal({ type: "restart" })}
             onPromotion={() => setModal({ type: "promotion" })} />
@@ -21151,7 +21172,7 @@ function HomeTab({ data, setData }) {
 /* ---------------- Statistik aus der Historie ---------------- */
 
 /** Ewige Tabelle einer Liga aus allen archivierten Saisons (nur vollständige Tabellen zählen für Spiele/Tore; Titel zählen immer). */
-function eternalTable(items) {
+function eternalTable(items, base) {
   const m = new Map();
   let full = 0;
   const get = (n) => { if (!m.has(n)) m.set(n, { name: n, saisons: 0, sp: 0, s: 0, u: 0, n: 0, t: 0, gt: 0, pkt: 0, titel: 0 }); return m.get(n); };
@@ -21165,10 +21186,18 @@ function eternalTable(items) {
       e.saisons++; e.sp += r.sp || 0; e.s += r.s || 0; e.u += r.u || 0; e.n += r.n || 0; e.t += r.t || 0; e.gt += r.gt || 0; e.pkt += r.pkt || 0;
     });
   });
+  // aufsummierte, verkürzte Saisons
+  if (base && base.clubs) {
+    full += base.saisons;
+    Object.entries(base.clubs).forEach(([name, c]) => {
+      const e = get(name);
+      e.saisons += c[0]; e.sp += c[1]; e.s += c[2]; e.u += c[3]; e.n += c[4]; e.t += c[5]; e.gt += c[6]; e.pkt += c[7];
+    });
+  }
   const rows = [...m.values()].map((e) => ({ ...e, diff: e.t - e.gt }))
     .sort((a, b) => b.pkt - a.pkt || b.diff - a.diff || b.titel - a.titel || a.name.localeCompare(b.name, "de"));
   rows.forEach((r, i) => { r.pos = i + 1; });
-  return { rows, full, total: items.length };
+  return { rows, full, total: Math.max(items.length, full) };
 }
 
 /** Rekorde einer Liga aus den archivierten Tabellen (verkürzte Einträge zählen nur bei Titeln und Serien). */
@@ -21229,11 +21258,11 @@ function eternalScorers(items) {
   return [...m.values()].sort((a, b) => b.tore - a.tore || b.koenig - a.koenig || a.name.localeCompare(b.name, "de")).slice(0, 20);
 }
 
-function HistStats({ groups }) {
+function HistStats({ groups, base }) {
   const leagues = groups.filter((g) => g.items[0] && g.items[0].type === "league");
   const [key, setKey] = useState(leagues[0] ? leagues[0].key : null);
   const g = leagues.find((x) => x.key === key) || leagues[0];
-  const et = useMemo(() => (g ? eternalTable(g.items) : null), [g]);
+  const et = useMemo(() => (g ? eternalTable(g.items, base && base[g.key]) : null), [g, base]);
   const rec = useMemo(() => (g ? historyRecords(g.items) : []), [g]);
   const sc = useMemo(() => (g ? eternalScorers(g.items) : []), [g]);
   const allSc = useMemo(() => eternalScorers(leagues.flatMap((x) => x.items)), [leagues.length, groups]);
@@ -21248,7 +21277,7 @@ function HistStats({ groups }) {
       </div>
 
       <h3 className="lr-hist-group-h" style={{ borderBottomColor: g.accent }}>Ewige Tabelle – {g.name}</h3>
-      <p className="lr-hint" id="hist-et-note">{et.total} {et.total === 1 ? "Saison" : "Saisons"} in der Historie{et.full < et.total ? `, davon ${et.full} mit vollständiger Tabelle (verkürzte Einträge zählen nur als Titel)` : ""}.</p>
+      <p className="lr-hint" id="hist-et-note">{et.total} {et.total === 1 ? "Saison" : "Saisons"} in der Historie{et.full < et.total ? `, davon ${et.full} mit vollständiger Tabelle (ältere verkürzte Einträge zählen nur als Titel)` : ", alle zählen in der ewigen Tabelle"}.</p>
       <div className="lr-tblbig-wrap">
         <table className="lr-tbl" id="hist-et">
           <thead><tr><th className="c-pos" style={{ textAlign: "left", paddingLeft: 8 }}>#</th><th>Mannschaft</th><th className="lr-hide-sm">Sais.</th><th>Sp</th><th className="lr-hide-sm">S</th><th className="lr-hide-sm">U</th><th className="lr-hide-sm">N</th><th className="lr-hide-sm">Tore</th><th>Diff</th><th>Pkt</th><th>🏆</th></tr></thead>
@@ -21302,7 +21331,7 @@ function HistStats({ groups }) {
   );
 }
 
-function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromotion, onRestart, section }) {
+function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromotion, onRestart, section, eternalBase }) {
   const [filter, setFilter] = useState("all");
   const [view, setView] = useState("liste");
   const titles = useMemo(() => {
@@ -21386,7 +21415,7 @@ function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromo
         </p>
       )}
 
-      {view === "stats" && <HistStats groups={groups} />}
+      {view === "stats" && <HistStats groups={groups} base={eternalBase} />}
       {view === "liste" && (<>
       {boards.length > 0 && (
         <div className="lr-titles" style={{ marginTop: 26 }}>
