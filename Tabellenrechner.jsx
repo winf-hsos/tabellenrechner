@@ -2597,9 +2597,9 @@ function scaleSquadTo(squad, ziel) {
 const SCORE_WEIGHT = { ST: 10, MF: 5, ABW: 1.6, TW: 0.05 };
 
 /** n Torschützen aus einem Kader ziehen, gewichtet nach Position und Stärke. */
-function goalScorers(squad, n) {
+function goalScorers(squad, n, fehlen) {
   if (!n || !squad) return [];
-  const spieler = playersOf(squad);
+  const spieler = fehlen && fehlen.size ? playersOf(squad).filter((pl) => !fehlen.has(pl.n)) : playersOf(squad);
   if (!spieler.length) return [];
   const gew = spieler.map((pl) => {
     const w = SCORE_WEIGHT[pl.p] || 1;
@@ -2617,10 +2617,10 @@ function goalScorers(squad, n) {
 }
 
 /** Torschützen samt Minuten für eine Partie würfeln, chronologisch sortiert. */
-function makeGoals(squadH, squadA, hg, ag) {
+function makeGoals(squadH, squadA, hg, ag, out) {
   const list = [];
-  goalScorers(squadH, hg).forEach((p) => list.push({ t: "h", p, m: 1 + Math.floor(Math.random() * 90) }));
-  goalScorers(squadA, ag).forEach((p) => list.push({ t: "a", p, m: 1 + Math.floor(Math.random() * 90) }));
+  goalScorers(squadH, hg, out && out.h).forEach((p) => list.push({ t: "h", p, m: 1 + Math.floor(Math.random() * 90) }));
+  goalScorers(squadA, ag, out && out.a).forEach((p) => list.push({ t: "a", p, m: 1 + Math.floor(Math.random() * 90) }));
   return list.sort((x, y) => x.m - y.m);
 }
 
@@ -10348,14 +10348,15 @@ function torGewichte(squad) {
 
 /** Karten für ein Spiel auslosen: gelb (im Mittel knapp 2 je Team), selten Gelb-Rot und Rot. Das Ergebnis hängt nur von Spielschlüssel und Ergebnis ab, ist also bei jedem Öffnen dasselbe. */
 const KARTE_GEWICHT = { TW: 0.1, ABW: 1.4, MF: 1.2, ST: 0.7 };
-function drawCards(sqH, sqA, key, hg, ag) {
+function drawCards(sqH, sqA, key, hg, ag, fehlen) {
   let hash = 2166136261;
   const str = `${key}|${hg}:${ag}`;
   for (let i = 0; i < str.length; i++) { hash ^= str.charCodeAt(i); hash = Math.imul(hash, 16777619); }
   const rnd = mulberry32(hash >>> 0);
   const out = [];
   [["h", sqH], ["a", sqA]].forEach(([t, sq]) => {
-    const spieler = ((sq && sq.p) || []).filter((pl) => !pl.b);
+    const fehlt = fehlen && fehlen[t];
+    const spieler = ((sq && sq.p) || []).filter((pl) => !pl.b && !(fehlt && fehlt.has(pl.n)));
     if (!spieler.length) return;
     const w = spieler.map((pl) => KARTE_GEWICHT[pl.p] || 1);
     const summe = w.reduce((x, y) => x + y, 0);
@@ -11814,6 +11815,8 @@ div.lr-name { display: flex; align-items: center; }
 .lr-bracket div.g span:first-child { flex: 1; justify-content: flex-end; text-align: right; }
 .lr-hist-n { display: inline-flex; align-items: center; }
 .lr-home-card { margin-bottom: 16px; }
+.lr-abs { color: #E8A33D; font-style: normal; font-size: 12px; }
+.lr-abs[data-abs="rot"], .lr-abs[data-abs="gelb"], .lr-abs[data-abs="gelbrot"] { color: #E4514A; }
 .lr-home-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .lr-home-name { display: inline-flex; align-items: center; background: none; border: 0; color: var(--chalk); font-size: 20px; padding: 0; cursor: pointer; }
 .lr-home-name .lr-logo { width: 34px; height: 34px; }
@@ -12050,10 +12053,12 @@ function playAllCompetitions(d) {
   LEAGUE_IDS.forEach((id) => {
     const s = d.active[id];
     const results = { ...s.results };
+    const av = newAvail();
     makeFixtures(s.teams.length, s.seed).forEach((round, i) => round.forEach(([h, a], gi) => {
-      if (parsedResult(results, i, gi)) return;
-      const [hg, ag] = sim(s.strengths[h], s.strengths[a], false, formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-      results[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+      const have = parsedResult(results, i, gi);
+      if (have) { availRecord(av, s, id, i, gi, h, a, have[0], have[1]); return; }
+      const g = simLeagueGame(s, id, av, i, gi, h, a, drawShare, surprise);
+      results[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
     }));
     out.active[id] = { ...s, results };
   });
@@ -12539,11 +12544,12 @@ function playLeagues(d, ids) {
   ids.forEach((id) => {
     const s = d.active[id];
     const results = { ...s.results };
+    const av = newAvail();
     makeFixtures(s.teams.length, s.seed).forEach((round, i) => round.forEach(([h, a], gi) => {
-      if (parsedResult(results, i, gi)) return;
-      const [hg, ag] = simulateMatch(s.strengths[h], s.strengths[a], false, drawShare, surprise,
-        formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-      results[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+      const have = parsedResult(results, i, gi);
+      if (have) { availRecord(av, s, id, i, gi, h, a, have[0], have[1]); return; }
+      const g = simLeagueGame(s, id, av, i, gi, h, a, drawShare, surprise);
+      results[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
     }));
     active[id] = { ...s, results };
   });
@@ -12571,12 +12577,13 @@ function playLeaguesTo(d, ids, n) {
     const s = d.active[id];
     if (!s) return;
     let results = null;
+    const av = newAvail();
     makeFixtures(s.teams.length, s.seed).slice(0, n).forEach((round, i) => round.forEach(([h, a], gi) => {
-      if (parsedResult((results || s.results), i, gi)) return;
+      const have = parsedResult((results || s.results), i, gi);
+      if (have) { availRecord(av, s, id, i, gi, h, a, have[0], have[1]); return; }
       if (!results) results = { ...s.results };
-      const [hg, ag] = simulateMatch(s.strengths[h], s.strengths[a], false, drawShare, surprise,
-        formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-      results[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+      const g = simLeagueGame(s, id, av, i, gi, h, a, drawShare, surprise);
+      results[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
     }));
     if (results) { active[id] = { ...s, results }; changed = true; }
   });
@@ -13075,10 +13082,8 @@ export default function Tabellenrechner() {
     if (!pair) return;
     const [h, a] = pair;
     updateSeason(league.id, (sn) => {
-      const [hg, ag] = simulateMatch(sn.strengths[h], sn.strengths[a], false, drawShare, surprise,
-        formationTilt(sn.squads[h].f), formationTilt(sn.squads[a].f));
-      const sc = makeGoals(sn.squads[h], sn.squads[a], hg, ag);
-      return { ...sn, results: { ...sn.results, [`${mdIdx}:${gi}`]: { h: String(hg), a: String(ag), sc } } };
+      const g = simLeagueGame(sn, league.id, availBefore(sn, league.id, mdIdx), mdIdx, gi, h, a, drawShare, surprise);
+      return { ...sn, results: { ...sn.results, [`${mdIdx}:${gi}`]: { h: String(g.hg), a: String(g.ag), sc: g.sc } } };
     });
   };
 
@@ -13123,12 +13128,14 @@ export default function Tabellenrechner() {
       // „fünf“: die nächsten fünf Spieltage ab dem gezeigten, nur offene Spiele (eingetragene Ergebnisse bleiben)
       const list = which === "all" ? fixtures.map((_, i) => i)
         : which === "five" ? fixtures.map((_, i) => i).slice(mdIdx, mdIdx + 5) : [mdIdx];
+      // Sperren und Verletzungen: Stand vor dem ersten Spieltag der Liste, danach fortlaufend
+      const av = availBefore(s, league.id, list[0], fixtures);
       list.forEach((i) => {
         fixtures[i].forEach(([h, a], gi) => {
-          if (which !== "one" && parsedResult(s.results, i, gi)) return;
-          const [hg, ag] = simulateMatch(s.strengths[h], s.strengths[a], false, drawShare, surprise,
-            formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-          r[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+          const have = parsedResult(r, i, gi);
+          if (which !== "one" && have) { availRecord(av, s, league.id, i, gi, h, a, have[0], have[1]); return; }
+          const g = simLeagueGame(s, league.id, av, i, gi, h, a, drawShare, surprise);
+          r[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
         });
       });
       return { ...s, results: r };
@@ -18497,6 +18504,91 @@ function searchAll(data, query) {
   return { clubs: clubs.slice(0, 12), players };
 }
 
+/* ---------------- Ausfälle: Sperren und Verletzungen ---------------- */
+
+/**
+ * Gesperrt (5. Gelbe Karte → 1 Spiel, Gelb-Rot → 1 Spiel, Rot → 2 Spiele) oder verletzt (ca. 7 % je Mannschaft und Spiel, 1 bis 30 Spieltage).
+ * Alles ergibt sich aus Spielschlüssel + Ergebnis (wie `drawCards`), nichts wird gespeichert; `av` führt den Stand einer Liga-Saison fortlaufend nach.
+ */
+function newAvail() { return { yel: {}, out: {} }; }
+const availAdd = (av, name, r) => { (av.out[name] = av.out[name] || []).push(r); };
+function availWhy(av, name, md) {
+  const l = av.out[name];
+  if (!l) return null;
+  for (let i = 0; i < l.length; i++) if (l[i].from <= md && md <= l[i].to) return l[i];
+  return null;
+}
+function drawInjuries(sqH, sqA, key, hg, ag, out) {
+  let hash = 2166136261;
+  const str = `${key}|${hg}:${ag}|verletzt`;
+  for (let i = 0; i < str.length; i++) { hash ^= str.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  const rnd = mulberry32(hash >>> 0);
+  const res = [];
+  [["h", sqH], ["a", sqA]].forEach(([t, sq]) => {
+    const r = rnd();
+    const r2 = rnd();
+    const r3 = rnd();
+    if (r >= 0.07 || !sq || !sq.p) return;
+    const fehlt = out && out[t];
+    const spieler = sq.p.filter((pl) => !pl.b && !(fehlt && fehlt.has(pl.n)));
+    if (!spieler.length) return;
+    const dur = r2 < 0.35 ? 1 : r2 < 0.55 ? 2 : r2 < 0.75 ? 3 + Math.floor(r3 * 2) : r2 < 0.9 ? 5 + Math.floor(r3 * 4) : r2 < 0.97 ? 10 + Math.floor(r3 * 7) : 20 + Math.floor(r3 * 11);
+    res.push({ t, p: spieler[Math.floor(rnd() * spieler.length)].n, dur });
+  });
+  return res;
+}
+/** Wer fehlt in diesem Spiel (Namen)? */
+function availOutSet(av, squad, md) {
+  const set = new Set();
+  if (squad && squad.p) squad.p.forEach((pl) => { if (availWhy(av, pl.n, md)) set.add(pl.n); });
+  return set;
+}
+/** Abschlag auf die Teamstärke für fehlende Stammspieler (je Spieler ca. 10 % seiner Stärke über 50, höchstens 10). */
+function availPenalty(av, squad, md) {
+  let pen = 0;
+  startersOf(squad).forEach((pl) => { if (availWhy(av, pl.n, md)) pen += Math.max(0, (Number(pl.s) || 0) - 50) * 0.1; });
+  return Math.min(10, pen);
+}
+/** Ein gespieltes Spiel in den Stand eintragen: Karten → Sperren, Verletzungen. */
+function availRecord(av, s, leagueId, md, gi, h, a, hg, ag) {
+  const key = matchKey(leagueId, s.label, md, gi);
+  const out = { h: availOutSet(av, s.squads[h], md), a: availOutSet(av, s.squads[a], md) };
+  drawCards(s.squads[h], s.squads[a], key, hg, ag, out).forEach((c) => {
+    if (c.k === "gelb") {
+      av.yel[c.p] = (av.yel[c.p] || 0) + 1;
+      if (av.yel[c.p] % 5 === 0) availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelb" });
+    } else if (c.k === "gelbrot") availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelbrot" });
+    else availAdd(av, c.p, { from: md + 1, to: md + 2, why: "rot" });
+  });
+  drawInjuries(s.squads[h], s.squads[a], key, hg, ag, out).forEach((x) => availAdd(av, x.p, { from: md + 1, to: md + x.dur, why: "verl" }));
+}
+/** Stand vor Spieltag `md` (0-basiert) aus den vorhandenen Ergebnissen der Liga-Saison. */
+function availBefore(s, leagueId, md, fx) {
+  const av = newAvail();
+  const f = fx || makeFixtures(s.teams.length, s.seed);
+  for (let m = 0; m < md && m < f.length; m++) {
+    f[m].forEach(([h, a], gi) => { const r = parsedResult(s.results, m, gi); if (r) availRecord(av, s, leagueId, m, gi, h, a, r[0], r[1]); });
+  }
+  return av;
+}
+/** Wer fehlt vor Spieltag `md`? [{n, why, to, pos}] mit Grund „gesperrt“/„verletzt“. */
+function absencesOf(s, leagueId, idx, md) {
+  const av = availBefore(s, leagueId, md);
+  const sq = s.squads[idx];
+  return (sq && sq.p ? sq.p : []).map((pl) => ({ pl, r: availWhy(av, pl.n, md) })).filter((x) => x.r)
+    .map((x) => ({ n: x.pl.n, pos: x.pl.p, str: x.pl.s, to: x.r.to, from: x.r.from, why: x.r.why === "verl" ? "verletzt" : "gesperrt" }));
+}
+/** Ein Ligaspiel auswürfeln (mit Ausfällen) und `av` nachführen. */
+function simLeagueGame(s, leagueId, av, md, gi, h, a, drawShare, surprise) {
+  const penH = av ? availPenalty(av, s.squads[h], md) : 0;
+  const penA = av ? availPenalty(av, s.squads[a], md) : 0;
+  const [hg, ag] = simulateMatch(s.strengths[h] - penH, s.strengths[a] - penA, false, drawShare, surprise, formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
+  const out = av ? { h: availOutSet(av, s.squads[h], md), a: availOutSet(av, s.squads[a], md) } : null;
+  const sc = makeGoals(s.squads[h], s.squads[a], hg, ag, out);
+  if (av) availRecord(av, s, leagueId, md, gi, h, a, hg, ag);
+  return { hg, ag, sc };
+}
+
 /**
  * Spielbericht automatisch schreiben: Spielverlauf mit Torschützen und Minuten, Halbzeitstand, Karten, Tabellenlage, Stadion/Zuschauer/Schiedsrichter.
  * Alles hängt nur von den Daten und dem Spielschlüssel ab (gleiche Formulierungen bei jedem Öffnen). Liefert `{title, paragraphs, teaser, text}` oder `null`, wenn das Spiel noch nicht gespielt ist.
@@ -18523,17 +18615,21 @@ function buildMatchReport(data, leagueId, md, gi) {
   const info = (data.matchInfo || {})[key] || {};
   const ordinal = (m) => `${m}. Minute`;
 
-  // Tore: vorhandene Torschützen übernehmen, fehlende mit festem Zufall ergänzen
+  // Ausfälle vor diesem Spieltag (Sperren, Verletzungen)
+  const avB = availBefore(s, leagueId, md, fx);
+  const fehl = { h: availOutSet(avB, s.squads[h], md), a: availOutSet(avB, s.squads[a], md) };
+  // Tore: vorhandene Torschützen übernehmen, fehlende mit festem Zufall ergänzen (ohne Gesperrte und Verletzte)
   const goals = [];
   [["h", hg, s.squads[h]], ["a", ag, s.squads[a]]].forEach(([t, n, sq]) => {
     const named = (Array.isArray(raw.sc) ? raw.sc : []).filter((g) => g.t === t && g.p).slice(0, n)
       .map((g) => ({ t, p: g.p, m: g.m > 0 ? g.m : 1 + Math.floor(rnd() * 90) }));
-    makeScorers(sq, n - named.length, rnd).forEach((x) => named.push({ t, p: x.n, m: x.m }));
+    const frei = fehl[t].size && sq && sq.p ? { ...sq, p: sq.p.filter((pl) => !fehl[t].has(pl.n)) } : sq;
+    makeScorers(frei, n - named.length, rnd).forEach((x) => named.push({ t, p: x.n, m: x.m }));
     named.forEach((g) => goals.push(g));
   });
   goals.sort((x, y) => x.m - y.m);
   const cards = [
-    ...drawCards(s.squads[h], s.squads[a], key, hg, ag),
+    ...drawCards(s.squads[h], s.squads[a], key, hg, ag, fehl),
     ...(Array.isArray(info.events) ? info.events.map((e) => ({ k: e.k, t: e.t, p: e.p, m: Number(e.m) || 0 })) : []),
   ].sort((x, y) => x.m - y.m);
 
@@ -18621,6 +18717,17 @@ function buildMatchReport(data, leagueId, md, gi) {
     if (red.length) parts.push(`${red.map(name).join(", ")} sah die Rote Karte`);
     paragraphs.push(`${parts.join(". ")}.`);
   }
+
+  // 3b. Ausfälle
+  const fehlText = (t, name, sq) => {
+    const list = (sq && sq.p ? sq.p : []).filter((pl) => !pl.b && fehl[t].has(pl.n)).sort((x, y) => (Number(y.s) || 0) - (Number(x.s) || 0)).slice(0, 3);
+    if (!list.length) return "";
+    const grund = (pl) => { const r = availWhy(avB, pl.n, md); return r && r.why === "verl" ? "verletzt" : "gesperrt"; };
+    const names = list.map((pl) => `${pl.n} (${grund(pl)})`);
+    return `Bei ${name} fehlten ${names.length > 1 ? `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}` : names[0]}.`;
+  };
+  const ft = [fehlText("h", home, s.squads[h]), fehlText("a", away, s.squads[a])].filter(Boolean).join(" ");
+  if (ft) paragraphs.push(ft);
 
   // 4. Tabelle
   if (rowH && rowA) {
@@ -18886,6 +18993,9 @@ function ClubModal({ data, setData, name, onClose }) {
   playersOf(squad).forEach((p) => { (byPos[p.p] = byPos[p.p] || []).push(p); });
   const next = view ? view.games.find((g) => !g.res) : null;
   const lastPlayed = view ? [...view.games].reverse().find((g) => g.res) : null;
+  const absNow = useMemo(() => (club ? absencesOf(club.s, club.id, club.i, next ? next.md : (lastPlayed ? lastPlayed.md + 1 : 0)) : []), [club && club.s, next && next.md]);
+  const absMap = Object.fromEntries(absNow.map((x) => [x.n, x]));
+  const absLabel = (x) => `${x.why === "verletzt" ? "🩹 verletzt" : "🟥 gesperrt"}${x.to > x.from ? ` bis ${x.to + 1}. Spieltag` : ""}`;
 
   const saveInfo = () => {
     setData((d) => ({ ...d, clubInfo: { ...(d.clubInfo || {}), [name]: { ...info } } }));
@@ -18956,6 +19066,11 @@ function ClubModal({ data, setData, name, onClose }) {
                 ))}
               </div>
             )}
+            {absNow.length > 0 && (
+              <div className="lr-k-card" id="club-absent"><small>Fehlen im nächsten Spiel</small>
+                {absNow.map((x) => <div className="lr-k-row" key={x.n}><span><PlayerLink name={x.n} /> <em>{POS_NAMES[x.pos] || x.pos}</em></span><b>{absLabel(x)}</b></div>)}
+              </div>
+            )}
             {(info.trainer || info.stadium) && (
               <p className="lr-hint" style={{ marginTop: 10 }}>{info.trainer ? `Trainer: ${info.trainer}. ` : ""}{info.stadium ? `Stadion: ${info.stadium}.` : ""}</p>
             )}
@@ -18981,7 +19096,7 @@ function ClubModal({ data, setData, name, onClose }) {
               <div key={pos} className="lr-k-card"><small>{POS_NAMES[pos]}</small>
                 {byPos[pos].map((p) => (
                   <div className="lr-k-row" key={p.n}>
-                    <span><PlayerLink name={p.n} />{!p.b ? "" : <em> Bank</em>}</span>
+                    <span><PlayerLink name={p.n} />{!p.b ? "" : <em> Bank</em>}{absMap[p.n] ? <em className="lr-abs" data-abs={absMap[p.n].why}> {absLabel(absMap[p.n])}</em> : null}</span>
                     <span><span className="lr-k-g">{goalsOf(p.n) ? `${goalsOf(p.n)} Tore` : ""}</span> <b>{p.s}</b></span>
                   </div>
                 ))}
@@ -19151,7 +19266,7 @@ function MatchModal({ data, setData, at, onClose }) {
   const timeline = [
     ...goals.map((g) => ({ kind: "tor", t: g.t, p: g.p, m: g.m || 0 })),
     ...events.map((e, i) => ({ kind: e.k, t: e.t, p: e.p, m: Number(e.m) || 0, i })),
-    ...(res ? drawCards(sqH, sqA, key, res[0], res[1]).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
+    ...(res ? drawCards(sqH, sqA, key, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
   ].sort((x, y) => x.m - y.m);
   let sh = 0;
   let sa = 0;
@@ -20801,6 +20916,10 @@ function HomeTab({ data, setData }) {
               <div><b>{s.strengths[i]}</b><span>Stärke</span></div>
             </div>
             <div style={{ margin: "8px 0" }}><Form form={row.form} /></div>
+            {(() => {
+              const ab = absencesOf(s, c.id, i, next ? next.md : (last ? last.md + 1 : 0));
+              return ab.length ? <p className="lr-hint" id="home-absent" style={{ margin: "0 0 8px" }}>Fehlen im nächsten Spiel: {ab.map((x) => `${x.n} (${x.why === "verletzt" ? "verletzt" : "gesperrt"})`).join(", ")}</p> : null;
+            })()}
             <div className="lr-home-grid">
               <div>
                 <small className="lr-hint">Nächstes Spiel</small>
