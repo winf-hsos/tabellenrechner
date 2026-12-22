@@ -20736,8 +20736,163 @@ function Kalender({ data, onJump, section }) {
 /*  Historie                                                          */
 /* ================================================================== */
 
+/* ---------------- Statistik aus der Historie ---------------- */
+
+/** Ewige Tabelle einer Liga aus allen archivierten Saisons (nur vollständige Tabellen zählen für Spiele/Tore; Titel zählen immer). */
+function eternalTable(items) {
+  const m = new Map();
+  let full = 0;
+  const get = (n) => { if (!m.has(n)) m.set(n, { name: n, saisons: 0, sp: 0, s: 0, u: 0, n: 0, t: 0, gt: 0, pkt: 0, titel: 0 }); return m.get(n); };
+  items.forEach((h) => {
+    if (!Array.isArray(h.table) || !h.table.length) return;
+    get(h.table[0].name).titel++;
+    if (h.compact) return;
+    full++;
+    h.table.forEach((r) => {
+      const e = get(r.name);
+      e.saisons++; e.sp += r.sp || 0; e.s += r.s || 0; e.u += r.u || 0; e.n += r.n || 0; e.t += r.t || 0; e.gt += r.gt || 0; e.pkt += r.pkt || 0;
+    });
+  });
+  const rows = [...m.values()].map((e) => ({ ...e, diff: e.t - e.gt }))
+    .sort((a, b) => b.pkt - a.pkt || b.diff - a.diff || b.titel - a.titel || a.name.localeCompare(b.name, "de"));
+  rows.forEach((r, i) => { r.pos = i + 1; });
+  return { rows, full, total: items.length };
+}
+
+/** Rekorde einer Liga aus den archivierten Tabellen (verkürzte Einträge zählen nur bei Titeln und Serien). */
+function historyRecords(items) {
+  const out = [];
+  const full = items.filter((h) => !h.compact && Array.isArray(h.table) && h.table.length > 2);
+  const best = (rows, key, dir, label, fmt) => {
+    let top = null;
+    rows.forEach(({ h, r }) => { if (top == null || (dir > 0 ? r[key] > top.r[key] : r[key] < top.r[key])) top = { h, r }; });
+    if (top) out.push({ title: label, text: `${top.r.name} – ${fmt(top.r)} (${top.h.label})` });
+  };
+  const all = full.flatMap((h) => h.table.map((r) => ({ h, r })));
+  if (all.length) {
+    best(all, "pkt", 1, "Meiste Punkte in einer Saison", (r) => `${r.pkt} Punkte`);
+    best(all.filter(({ r }) => r.sp >= 10), "pkt", -1, "Wenigste Punkte in einer Saison", (r) => `${r.pkt} Punkte`);
+    best(all, "diff", 1, "Beste Tordifferenz", (r) => `${r.diff > 0 ? "+" : ""}${r.diff} (${r.t}:${r.gt})`);
+    best(all, "t", 1, "Meiste Tore in einer Saison", (r) => `${r.t} Tore`);
+    best(all, "gt", -1, "Wenigste Gegentore", (r) => `${r.gt} Gegentore`);
+    best(all, "gt", 1, "Meiste Gegentore", (r) => `${r.gt} Gegentore`);
+    best(all, "s", 1, "Meiste Siege in einer Saison", (r) => `${r.s} Siege`);
+    best(all, "n", 1, "Meiste Niederlagen in einer Saison", (r) => `${r.n} Niederlagen`);
+  }
+  const marg = full.map((h) => ({ h, m: h.table[0].pkt - h.table[1].pkt }));
+  if (marg.length) {
+    const big = marg.reduce((a, b) => (b.m > a.m ? b : a));
+    const small = marg.reduce((a, b) => (b.m < a.m ? b : a));
+    out.push({ title: "Größter Meistervorsprung", text: `${big.h.table[0].name} – ${big.m} Punkte vor ${big.h.table[1].name} (${big.h.label})` });
+    out.push({ title: "Knappster Meister", text: `${small.h.table[0].name} – ${small.m === 0 ? "nur durch das Torverhältnis" : `${small.m} ${small.m === 1 ? "Punkt" : "Punkte"} vor ${small.h.table[1].name}`} (${small.h.label})` });
+  }
+  // Titelserien (alle Einträge, auch verkürzte)
+  const byLabel = [...items].filter((h) => Array.isArray(h.table) && h.table.length).sort((a, b) => String(a.label).localeCompare(String(b.label)));
+  let run = null;
+  let bestRun = null;
+  byLabel.forEach((h) => {
+    const n = h.table[0].name;
+    run = run && run.name === n ? { name: n, len: run.len + 1, from: run.from, to: h.label } : { name: n, len: 1, from: h.label, to: h.label };
+    if (!bestRun || run.len > bestRun.len) bestRun = run;
+  });
+  if (bestRun && bestRun.len >= 2) out.push({ title: "Längste Titelserie", text: `${bestRun.name} – ${bestRun.len} Meisterschaften in Folge (${bestRun.from} bis ${bestRun.to})` });
+  const withU = items.filter((h) => Array.isArray(h.unbeaten) && h.unbeaten[0]).map((h) => ({ h, u: h.unbeaten[0] }));
+  if (withU.length) {
+    const b = withU.reduce((a, c) => (c.u.len > a.u.len ? c : a));
+    out.push({ title: "Längste Serie ohne Niederlage", text: `${b.u.name} – ${b.u.len} Spiele (${b.h.label})` });
+  }
+  return out;
+}
+
+/** Ewige Torjägerliste: Summe der in den Historieneinträgen gespeicherten Torschützenlisten (je Saison die besten 10). */
+function eternalScorers(items) {
+  const m = new Map();
+  items.forEach((h) => {
+    (Array.isArray(h.scorers) ? h.scorers : []).forEach((x, i) => {
+      const e = m.get(x.name) || { name: x.name, tore: 0, saisons: 0, koenig: 0, vereine: new Set() };
+      e.tore += x.tore || 0; e.saisons++; if (i === 0 && !h.compact) e.koenig++; e.vereine.add(x.verein);
+      m.set(x.name, e);
+    });
+  });
+  return [...m.values()].sort((a, b) => b.tore - a.tore || b.koenig - a.koenig || a.name.localeCompare(b.name, "de")).slice(0, 20);
+}
+
+function HistStats({ groups }) {
+  const leagues = groups.filter((g) => g.items[0] && g.items[0].type === "league");
+  const [key, setKey] = useState(leagues[0] ? leagues[0].key : null);
+  const g = leagues.find((x) => x.key === key) || leagues[0];
+  const et = useMemo(() => (g ? eternalTable(g.items) : null), [g]);
+  const rec = useMemo(() => (g ? historyRecords(g.items) : []), [g]);
+  const sc = useMemo(() => (g ? eternalScorers(g.items) : []), [g]);
+  const allSc = useMemo(() => eternalScorers(leagues.flatMap((x) => x.items)), [leagues.length, groups]);
+  if (!g) return <p className="lr-empty" id="hist-stats">Noch keine abgeschlossene Liga-Saison – die Statistik füllt sich mit der Historie.</p>;
+  return (
+    <div id="hist-stats" style={accentVars(g.accent)}>
+      <div className="lr-rounds" style={{ paddingTop: 6 }}>
+        {leagues.map((x) => (
+          <button key={x.key} className="lr-round-btn" data-on={x.key === g.key ? "1" : "0"} style={x.key === g.key ? accentVars(x.accent) : undefined}
+            onClick={() => setKey(x.key)}>{x.name} · {x.items.length}</button>
+        ))}
+      </div>
+
+      <h3 className="lr-hist-group-h" style={{ borderBottomColor: g.accent }}>Ewige Tabelle – {g.name}</h3>
+      <p className="lr-hint" id="hist-et-note">{et.total} {et.total === 1 ? "Saison" : "Saisons"} in der Historie{et.full < et.total ? `, davon ${et.full} mit vollständiger Tabelle (verkürzte Einträge zählen nur als Titel)` : ""}.</p>
+      <div className="lr-tblbig-wrap">
+        <table className="lr-tbl" id="hist-et">
+          <thead><tr><th className="c-pos" style={{ textAlign: "left", paddingLeft: 8 }}>#</th><th>Mannschaft</th><th className="lr-hide-sm">Sais.</th><th>Sp</th><th className="lr-hide-sm">S</th><th className="lr-hide-sm">U</th><th className="lr-hide-sm">N</th><th className="lr-hide-sm">Tore</th><th>Diff</th><th>Pkt</th><th>🏆</th></tr></thead>
+          <tbody>
+            {et.rows.slice(0, 30).map((r) => (
+              <tr key={r.name}>
+                <td className="pos">{r.pos}</td>
+                <td className="name"><Logo name={r.name} /><TeamLink name={r.name} /></td>
+                <td className="lr-hide-sm">{r.saisons}</td>
+                <td>{r.sp}</td>
+                <td className="lr-hide-sm">{r.s}</td><td className="lr-hide-sm">{r.u}</td><td className="lr-hide-sm">{r.n}</td>
+                <td className="lr-hide-sm">{r.t}:{r.gt}</td>
+                <td>{r.diff > 0 ? `+${r.diff}` : r.diff}</td>
+                <td className="pkt">{r.pkt}</td>
+                <td>{r.titel || ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 className="lr-hist-group-h" style={{ borderBottomColor: g.accent, marginTop: 26 }}>Rekorde – {g.name}</h3>
+      <div id="hist-records" className="lr-k-card">
+        {rec.length ? rec.map((r) => <div className="lr-k-row" key={r.title}><span>{r.title}</span><b style={{ textAlign: "right" }}>{r.text}</b></div>) : <p className="lr-hint">Rekorde entstehen aus vollständigen Saisontabellen.</p>}
+      </div>
+
+      <h3 className="lr-hist-group-h" style={{ borderBottomColor: g.accent, marginTop: 26 }}>Ewige Torjäger</h3>
+      <div className="lr-k-two" style={{ display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+        {[[`Nur ${g.name}`, sc, "hist-scorers"], ["Alle Ligen zusammen", allSc, "hist-scorers-all"]].map(([head, list, id]) => (
+          <div key={id}>
+            <div className="lr-duel-h">{head}</div>
+            <table className="lr-top-tbl" id={id}>
+              <colgroup><col className="r" /><col /><col /><col className="g" /></colgroup>
+              <thead><tr><th /><th>Spieler</th><th className="v">Verein(e)</th><th className="g">Tore</th></tr></thead>
+              <tbody>
+                {list.slice(0, 15).map((e, i) => (
+                  <tr key={e.name}>
+                    <td className="r">{i + 1}</td>
+                    <td>{e.name}{e.koenig ? <span className="vor"> {e.koenig}× Torschützenkönig</span> : null}</td>
+                    <td className="v">{[...e.vereine].slice(0, 2).join(", ")}</td>
+                    <td className="g">{e.tore}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+      <p className="lr-hint">Gezählt werden die je Saison gespeicherten besten zehn Torschützen.</p>
+    </div>
+  );
+}
+
 function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromotion, onRestart, section }) {
   const [filter, setFilter] = useState("all");
+  const [view, setView] = useState("liste");
   const titles = useMemo(() => {
     const out = { cup: {}, facup: {}, copa: {}, coppa: {}, coupe: {}, tournko: {}, cl: {}, el: {}, ecl: {} };
     [...LEGACY_LEAGUES, ...LEAGUES, ...ENGLAND, ...SPAIN, ...ITALY, ...FRANCE, ...WORLD_LEAGUES].forEach((l) => { out[l.id] = {}; });
@@ -20800,6 +20955,10 @@ function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromo
     <>
       <div className="lr-bar">
         <h2 className="disp" style={{ fontSize: 20 }}>Historie</h2>
+        <div className="lr-k-chips" role="group" aria-label="Ansicht" style={{ margin: "0 0 0 14px" }}>
+          <button className="lr-k-chip" id="hist-view-liste" data-on={view === "liste" ? "1" : "0"} onClick={() => setView("liste")}>Saisons</button>
+          <button className="lr-k-chip" id="hist-view-stats" data-on={view === "stats" ? "1" : "0"} onClick={() => setView("stats")}>Statistik</button>
+        </div>
         <div className="lr-spacer" />
         {section === "de" && <button className="lr-btn lr-btn-sm" onClick={onPromotion}>Alle Ligen abschließen</button>}
         <button className="lr-btn lr-btn-sm" id="backup-open" onClick={onBackup}>Sichern</button>
@@ -20815,6 +20974,8 @@ function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromo
         </p>
       )}
 
+      {view === "stats" && <HistStats groups={groups} />}
+      {view === "liste" && (<>
       {boards.length > 0 && (
         <div className="lr-titles" style={{ marginTop: 26 }}>
           {boards.map((b) => {
@@ -20943,6 +21104,7 @@ function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromo
       })}
       </div>
       ))}
+      </>)}
     </>
   );
 }
