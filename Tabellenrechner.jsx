@@ -8892,6 +8892,7 @@ function fixSquad(q, name, fallbackStrength) {
     p: POSITIONS.indexOf(pl.p) >= 0 ? pl.p : "MF",
     s: Math.max(1, Math.min(100, Number(pl.s) || 1)),
     b: !!pl.b,
+    ...(pl.a > 0 ? { a: Number(pl.a) } : {}),
   }));
   const squad = { f: FORMATIONS[q.f] ? q.f : "4-4-2", p };
   return startersOf(squad).length === XI_SIZE ? squad : autoLineup(squad);
@@ -10058,28 +10059,55 @@ function driftLeagues(d, ids, mitDe) {
   return out;
 }
 
+/** Alter eines Spielers: gespeichert (`a`) oder aus dem Namen abgeleitet (18–35, stabil). */
+function ageOf(pl) {
+  if (pl && pl.a > 0) return pl.a;
+  const r = mulberry32(hashName(String(pl && pl.n)))();
+  return 18 + Math.floor(r * r * 18 + r * 4);
+}
+const isYouth = (pl) => ageOf(pl) <= 20;
+
 /**
- * Transferfenster auf Knopfdruck: jeder Spieler entwickelt sich um −3 bis +3 (Torhüter und Abwehr langsamer), danach wechseln innerhalb jeder Liga
- * mehrere Spieler zu anderen Klubs (Kader bleiben 15–25 Spieler, Namen bleiben eindeutig). Wechsel ab Stärke 78 erscheinen als Nachricht.
- * Gibt `{data, moves, grown, fell}` zurück; `rnd` (Standard `Math.random`) macht den Ablauf testbar.
+ * Transferfenster auf Knopfdruck: alle werden ein Jahr älter, die Stärke entwickelt sich langsam nach Alter (Talente ≤ 21: 0 bis +2, mit
+ * Stärke über 75 kaum noch; 22–28: −1 bis +1; ab 29 Rückgang), danach wechseln innerhalb jeder Liga Spieler zu anderen Klubs, und jeder Klub holt
+ * ein bis zwei Nachwuchsspieler (16–19 Jahre, deutlich schwächer als die Stammelf). Zu große Kader trennen sich vom ältesten Reservisten.
+ * Gibt `{data, moves, youth, retired, grown, fell}` zurück; `rnd` (Standard `Math.random`) macht den Ablauf testbar.
  */
 function transferWindow(d, ids, rnd) {
   const R = rnd || Math.random;
   const active = { ...d.active };
   const moves = [];
+  const youth = [];
+  const retired = [];
   let grown = 0;
   let fell = 0;
   const news = [];
+  const used = new Set();
+  Object.values(d.active).forEach((s) => s && s.squads && s.squads.forEach((q) => q.p.forEach((pl) => used.add(pl.n))));
+  const newName = () => {
+    for (let k = 0; k < 60; k++) {
+      const n = `${VORNAMEN[Math.floor(R() * VORNAMEN.length)]} ${NACHNAMEN[Math.floor(R() * NACHNAMEN.length)]}`;
+      if (!used.has(n)) { used.add(n); return n; }
+    }
+    return null;
+  };
   ids.forEach((id) => {
     const s = d.active[id];
     if (!s || !s.squads) return;
-    // 1) Entwicklung
+    // 1) ein Jahr älter, Entwicklung nach Alter
     let squads = s.squads.map((q) => {
       const p = q.p.map((pl) => {
-        const spread = pl.p === "TW" || pl.p === "ABW" ? 2 : 3;
-        const step = Math.round((R() * 2 - 1) * spread);
+        const age = ageOf(pl);
+        const st = Number(pl.s) || 1;
+        let step;
+        const r = R();
+        if (age <= 21) step = st >= 75 ? (r < 0.8 ? 0 : 1) : r < 0.4 ? 0 : r < 0.8 ? 1 : 2;
+        else if (age <= 28) step = r < 0.25 ? -1 : r < 0.75 ? 0 : 1;
+        else if (age <= 32) step = r < 0.45 ? -1 : r < 0.85 ? 0 : (r < 0.95 ? -2 : 1);
+        else step = r < 0.3 ? -1 : r < 0.7 ? -2 : -3;
+        if (pl.p === "TW" && age >= 29 && age <= 34) step = Math.max(step, 0) ;
         if (step > 0) grown++; else if (step < 0) fell++;
-        return { ...pl, s: Math.max(1, Math.min(100, (Number(pl.s) || 1) + step)) };
+        return { ...pl, a: age + 1, s: Math.max(1, Math.min(100, st + step)) };
       });
       return { ...q, p };
     });
@@ -10093,24 +10121,48 @@ function transferWindow(d, ids, rnd) {
       const A = squads[from];
       const B = squads[to];
       if (A.p.length <= 15 || B.p.length >= 25) continue;
-      // Käufer nimmt eher einen Spieler, der zu ihm passt (nicht besser als sein bester auf der Position)
       const cand = A.p.filter((pl) => pl.b || R() < 0.35);
       if (!cand.length) continue;
       const pl = cand[Math.floor(R() * cand.length)];
       squads = squads.map((q, i) => (i === from ? autoLineup({ ...q, p: q.p.filter((x) => x.n !== pl.n) })
         : i === to ? autoLineup({ ...q, p: [...q.p, { ...pl, b: true }] }) : q));
-      moves.push({ id, name: pl.n, p: pl.p, str: pl.s, from: s.teams[from], to: s.teams[to] });
+      moves.push({ id, name: pl.n, p: pl.p, str: pl.s, age: ageOf(pl), from: s.teams[from], to: s.teams[to] });
     }
-    squads = squads.map((q) => autoLineup(q));
+    // 3) Nachwuchs, Abgänge der Ältesten
+    squads = squads.map((q, i) => {
+      let p = q.p;
+      const xi = startersOf(q);
+      const base = xi.length ? xi.reduce((t, x) => t + (Number(x.s) || 0), 0) / xi.length : 50;
+      const want = 1 + (R() < 0.4 ? 1 : 0);
+      for (let w = 0; w < want; w++) {
+        if (p.length >= 25) {
+          const old = p.filter((x) => x.b && ageOf(x) >= 31).sort((x, y) => ageOf(y) - ageOf(x) || (Number(x.s) || 0) - (Number(y.s) || 0))[0];
+          if (!old) break;
+          retired.push({ id, name: old.n, p: old.p, age: ageOf(old), club: s.teams[i] });
+          p = p.filter((x) => x.n !== old.n);
+        }
+        const name = newName();
+        if (!name) break;
+        const pos = ["TW", "ABW", "ABW", "MF", "MF", "ST"][Math.floor(R() * 6)];
+        const st = Math.max(25, Math.min(70, Math.round(base - 20 + (R() * 8 - 4))));
+        const pl = { n: name, p: pos, s: st, b: true, a: 16 + Math.floor(R() * 4) };
+        p = [...p, pl];
+        youth.push({ id, name, p: pos, str: st, age: pl.a, club: s.teams[i] });
+      }
+      return autoLineup({ ...q, p });
+    });
     active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
   });
   const big = moves.filter((m) => m.str >= 78).sort((a, b) => b.str - a.str).slice(0, 8);
   big.forEach((m) => news.push({
     id: newId("a"), title: `${m.name} wechselt zu ${m.to}`, teaser: `${m.from} → ${m.to}`,
-    body: `${m.name} (${POS_NAMES[m.p] || m.p}, Stärke ${m.str}) verlässt ${m.from} und schließt sich ${m.to} an.`,
+    body: `${m.name} (${POS_NAMES[m.p] || m.p}, ${m.age} Jahre, Stärke ${m.str}) verlässt ${m.from} und schließt sich ${m.to} an.`,
     date: todayISO(), cat: "Transfer", section: sectionOfLeagueId(m.id), team: m.to, pinned: false, img: "",
   }));
-  return { data: { ...d, active, news: [...news, ...(d.news || [])] }, moves, grown, fell };
+  const label = (d.active[ids[0]] && d.active[ids[0]].label) || "";
+  const entry = { date: todayISO(), label, moves, youth: youth.filter((y) => y.str >= 45).slice(0, 40), retired: retired.slice(0, 40), counts: { moves: moves.length, youth: youth.length, retired: retired.length } };
+  const log = [entry, ...((d.transferLog || []).slice(0, 4))];
+  return { data: { ...d, active, news: [...news, ...(d.news || [])], transferLog: log }, moves, youth, retired, grown, fell };
 }
 
 function newSeason(teams, strengths, label, start, squads) {
@@ -10141,7 +10193,7 @@ function freshData() {
     const sn = newSeason(l.teams, l.teams.map((n) => TEAM_START[n]), "2026/27", defaultStart(l.id, "2026/27"));
     active[l.id] = canRealSchedule(sn, l.id) ? applyRealSchedule(sn, l.id, false) : sn;
   });
-  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
+  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
     regional: [] };
 }
 
@@ -10158,7 +10210,7 @@ function normalize(d0) {
       [id, s && Array.isArray(s.teams) ? { ...s, teams: s.teams.map(alias) } : s])),
     regional: Array.isArray(d0.regional) ? d0.regional.map((c) => ({ ...c, name: alias(c.name) })) : d0.regional,
   };
-  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
+  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), transferLog: Array.isArray(d.transferLog) ? d.transferLog : [], clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
   // Vereine, für die inzwischen eine echte Kaderliste dazugekommen ist, bekommen sie
   // nachträglich — aber jeder nur einmal, damit eigene Änderungen erhalten bleiben.
   out.regional = Array.isArray(d.regional) ? d.regional : []; // alter Regionalliga-Topf, nur noch aufbewahrt
@@ -11870,6 +11922,8 @@ div.lr-name { display: flex; align-items: center; }
 .lr-bracket div.g span:first-child { flex: 1; justify-content: flex-end; text-align: right; }
 .lr-hist-n { display: inline-flex; align-items: center; }
 .lr-home-card { margin-bottom: 16px; }
+.lr-abs[data-abs="jung"] { color: #6FCF97; }
+.lr-age { color: var(--muted, #9db3a6); font-style: normal; font-size: 12px; }
 .lr-abs { color: #E8A33D; font-style: normal; font-size: 12px; }
 .lr-abs[data-abs="rot"], .lr-abs[data-abs="gelb"], .lr-abs[data-abs="gelbrot"] { color: #E4514A; }
 .lr-home-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -14686,17 +14740,28 @@ export default function Tabellenrechner() {
             dem Saisonwechsel unverändert.
           </p>
           <p id="transfer-info">
-            <b>Transfers &amp; Entwicklung:</b> Jeder Spieler entwickelt sich um höchstens ±3, außerdem wechseln in jeder Liga mehrere
-            Spieler zu anderen Klubs (große Wechsel erscheinen als Nachricht). Die Stärken der Klubs ändern sich entsprechend.
+            <b>Transfers &amp; Entwicklung:</b> Alle werden ein Jahr älter; junge Spieler wachsen langsam (höchstens +2), ältere bauen ab.
+            In jeder Liga wechseln mehrere Spieler zu anderen Klubs (die Liste siehst du hier, große Wechsel erscheinen als Nachricht), und jeder Klub holt Nachwuchsspieler.
           </p>
-          {modal.transfers && <p className="lr-hint" id="transfer-result">{modal.transfers}</p>}
+          {(() => {
+            const log = (data.transferLog || [])[0];
+            if (!log) return null;
+            const row = (m, i) => <div className="lr-k-row" key={i}><span><PlayerLink name={m.name} /> <em>{POS_NAMES[m.p] || m.p}, {m.age} J.</em></span><span><Logo name={m.from} /> {m.from} → <Logo name={m.to} /> {m.to} <b>{m.str}</b></span></div>;
+            return (
+              <div id="transfer-log" style={{ maxHeight: 320, overflowY: "auto", margin: "8px 0" }}>
+                <p className="lr-hint" id="transfer-result">{modal.transfers || `Letztes Transferfenster (${log.label})`}: {log.counts.moves} Wechsel, {log.counts.youth} neue Nachwuchsspieler, {log.counts.retired} Abgänge der ältesten Reservisten.</p>
+                <div className="lr-k-card"><small>Wechsel (nach Stärke)</small>{[...log.moves].sort((x, y) => y.str - x.str).map(row)}</div>
+                {log.youth.length > 0 && <div className="lr-k-card"><small>Neue Nachwuchsspieler</small>{log.youth.map((y, i) => <div className="lr-k-row" key={i}><span>{y.name} <em>{POS_NAMES[y.p] || y.p}, {y.age} J.</em></span><span><Logo name={y.club} /> {y.club} <b>{y.str}</b></span></div>)}</div>}
+              </div>
+            );
+          })()}
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
             <button className="lr-btn" id="transfer-go" onClick={() => {
               makePoint("Transfers & Entwicklung");
               const res = transferWindow(data, COUNTRY[section].ids);
               setData(res.data);
-              setModal({ type: "newstr", transfers: `${res.moves.length} Wechsel; ${res.grown} Spieler stärker, ${res.fell} schwächer.` });
+              setModal({ type: "newstr", transfers: `Neues Transferfenster: ${res.grown} Spieler stärker, ${res.fell} schwächer` });
             }}>Transfers &amp; Entwicklung</button>
             <button className="lr-btn lr-btn-p" id="newstr-go" onClick={() => {
               makePoint("Neue Stärken");
@@ -19158,11 +19223,19 @@ function ClubModal({ data, setData, name, onClose }) {
 
         {tab === "kader" && (
           <div className="lr-k-body" id="club-squad">
+            {(() => {
+              const yo = club.s.squads[club.i].p.filter(isYouth).sort((x, y) => ageOf(x) - ageOf(y) || (Number(y.s) || 0) - (Number(x.s) || 0));
+              return yo.length ? (
+                <div className="lr-k-card" id="club-youth"><small>Nachwuchs (bis 20 Jahre)</small>
+                  {yo.map((p) => <div className="lr-k-row" key={p.n}><span><PlayerLink name={p.n} /> <em>{POS_NAMES[p.p] || p.p}, {ageOf(p)} J.</em></span><b>{p.s}</b></div>)}
+                </div>
+              ) : null;
+            })()}
             {["TW", "ABW", "MF", "ST"].map((pos) => (byPos[pos] || []).length ? (
               <div key={pos} className="lr-k-card"><small>{POS_NAMES[pos]}</small>
                 {byPos[pos].map((p) => (
                   <div className="lr-k-row" key={p.n}>
-                    <span><PlayerLink name={p.n} />{!p.b ? "" : <em> Bank</em>}{absMap[p.n] ? <em className="lr-abs" data-abs={absMap[p.n].why}> {absLabel(absMap[p.n])}</em> : null}</span>
+                    <span><PlayerLink name={p.n} /><em className="lr-age"> {ageOf(p)} J.</em>{!p.b ? "" : <em> Bank</em>}{isYouth(p) ? <em className="lr-abs" data-abs="jung"> Nachwuchs</em> : null}{absMap[p.n] ? <em className="lr-abs" data-abs={absMap[p.n].why}> {absLabel(absMap[p.n])}</em> : null}</span>
                     <span><span className="lr-k-g">{goalsOf(p.n) ? `${goalsOf(p.n)} Tore` : ""}</span> <b>{p.s}</b></span>
                   </div>
                 ))}

@@ -39,7 +39,7 @@ with sync_playwright() as p:
     pg.locator(".lr-k-tab", has_text="Spiele").click()
     ok(pg.locator("#club-games .lr-k-game").count() == 34, "Spiele-Reiter: 34 Spiele")
     pg.locator(".lr-k-tab", has_text="Kader").click()
-    ok(pg.locator("#club-squad .lr-k-row").count() == 18, "Kader-Reiter: 18 Spieler")
+    ok(pg.locator("#club-squad .lr-k-card:not(#club-youth) .lr-k-row").count() == 18, "Kader-Reiter: 18 Spieler")
     pg.locator("#club-fav").click(); pg.wait_for_timeout(800)
     ok(state(pg)["favorites"] == [name], "Favorit gespeichert")
     pg.locator(".lr-k-tab", has_text="Verein").last.click()
