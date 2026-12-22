@@ -10012,14 +10012,19 @@ function nextLabel(label) {
 /** Nach jeder Saison ändert sich die Stärke jeder Mannschaft um höchstens diesen Betrag. */
 const DRIFT_MAX = 5;
 
-function driftValue(v) {
+/** Spanne der Teamstärken bei „Neue Stärken“ (auch „Alles durchspielen“) in den deutschen Profiligen. */
+const DRIFT_BOUNDS = { bl1: [70, 95], bl2: [60, 75], bl3: [60, 70] };
+
+function driftValue(v, bounds) {
   const delta = Math.floor(Math.random() * (2 * DRIFT_MAX + 1)) - DRIFT_MAX;
-  return Math.max(1, Math.min(99, Math.round(Number(v) || 0) + delta));
+  const lo = bounds ? bounds[0] : 1;
+  const hi = bounds ? bounds[1] : 99;
+  return Math.max(lo, Math.min(hi, Math.max(1, Math.min(99, Math.round(Number(v) || 0) + delta))));
 }
 
-/** Kader auf eine neue Teamstärke (höchstens ±DRIFT_MAX) verschieben. */
-function driftSquad(squad) {
-  return squad ? scaleSquadTo(squad, driftValue(squadStrength(squad))) : squad;
+/** Kader auf eine neue Teamstärke (höchstens ±DRIFT_MAX, bei `bounds` innerhalb der Spanne) verschieben. */
+function driftSquad(squad, bounds) {
+  return squad ? scaleSquadTo(squad, driftValue(squadStrength(squad), bounds)) : squad;
 }
 
 /** Setzt die Stärken aller Klubs, für die EA FC 27 einen Wert kennt (deutsche Profiligen `FIFA_STRENGTH`, übrige Ligen `FC27_START`), auf diese Werte. Ergebnisse bleiben. */
@@ -10045,7 +10050,7 @@ function driftLeagues(d, ids, mitDe) {
   ids.forEach((id) => {
     const s = d.active[id];
     if (!s) return;
-    const squads = s.squads.map(driftSquad);
+    const squads = s.squads.map((q) => driftSquad(q, DRIFT_BOUNDS[id]));
     active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
   });
   const out = { ...d, active };
@@ -14736,7 +14741,7 @@ export default function Tabellenrechner() {
           <h2>{`Neue Stärken — ${COUNTRY[section].name}`}</h2>
           <p>
             Jeder Klub dieses Abschnitts bekommt eine neue Stärke, die sich um höchstens ±5 von der bisherigen
-            unterscheidet. Ergebnisse, Tabellen und Historie bleiben. Ohne diesen Knopf bleiben die Stärken auch nach
+            unterscheidet{section === "de" ? " (Bundesliga 70–95, 2. Liga 60–75, 3. Liga 60–70)" : ""}. Ergebnisse, Tabellen und Historie bleiben. Ohne diesen Knopf bleiben die Stärken auch nach
             dem Saisonwechsel unverändert.
           </p>
           <p id="transfer-info">
