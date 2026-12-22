@@ -10058,6 +10058,61 @@ function driftLeagues(d, ids, mitDe) {
   return out;
 }
 
+/**
+ * Transferfenster auf Knopfdruck: jeder Spieler entwickelt sich um −3 bis +3 (Torhüter und Abwehr langsamer), danach wechseln innerhalb jeder Liga
+ * mehrere Spieler zu anderen Klubs (Kader bleiben 15–25 Spieler, Namen bleiben eindeutig). Wechsel ab Stärke 78 erscheinen als Nachricht.
+ * Gibt `{data, moves, grown, fell}` zurück; `rnd` (Standard `Math.random`) macht den Ablauf testbar.
+ */
+function transferWindow(d, ids, rnd) {
+  const R = rnd || Math.random;
+  const active = { ...d.active };
+  const moves = [];
+  let grown = 0;
+  let fell = 0;
+  const news = [];
+  ids.forEach((id) => {
+    const s = d.active[id];
+    if (!s || !s.squads) return;
+    // 1) Entwicklung
+    let squads = s.squads.map((q) => {
+      const p = q.p.map((pl) => {
+        const spread = pl.p === "TW" || pl.p === "ABW" ? 2 : 3;
+        const step = Math.round((R() * 2 - 1) * spread);
+        if (step > 0) grown++; else if (step < 0) fell++;
+        return { ...pl, s: Math.max(1, Math.min(100, (Number(pl.s) || 1) + step)) };
+      });
+      return { ...q, p };
+    });
+    // 2) Wechsel
+    const n = squads.length;
+    const count = Math.max(1, Math.round(n * 0.6));
+    for (let k = 0; k < count; k++) {
+      const from = Math.floor(R() * n);
+      let to = Math.floor(R() * n);
+      if (to === from) to = (to + 1) % n;
+      const A = squads[from];
+      const B = squads[to];
+      if (A.p.length <= 15 || B.p.length >= 25) continue;
+      // Käufer nimmt eher einen Spieler, der zu ihm passt (nicht besser als sein bester auf der Position)
+      const cand = A.p.filter((pl) => pl.b || R() < 0.35);
+      if (!cand.length) continue;
+      const pl = cand[Math.floor(R() * cand.length)];
+      squads = squads.map((q, i) => (i === from ? autoLineup({ ...q, p: q.p.filter((x) => x.n !== pl.n) })
+        : i === to ? autoLineup({ ...q, p: [...q.p, { ...pl, b: true }] }) : q));
+      moves.push({ id, name: pl.n, p: pl.p, str: pl.s, from: s.teams[from], to: s.teams[to] });
+    }
+    squads = squads.map((q) => autoLineup(q));
+    active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
+  });
+  const big = moves.filter((m) => m.str >= 78).sort((a, b) => b.str - a.str).slice(0, 8);
+  big.forEach((m) => news.push({
+    id: newId("a"), title: `${m.name} wechselt zu ${m.to}`, teaser: `${m.from} → ${m.to}`,
+    body: `${m.name} (${POS_NAMES[m.p] || m.p}, Stärke ${m.str}) verlässt ${m.from} und schließt sich ${m.to} an.`,
+    date: todayISO(), cat: "Transfer", section: sectionOfLeagueId(m.id), team: m.to, pinned: false, img: "",
+  }));
+  return { data: { ...d, active, news: [...news, ...(d.news || [])] }, moves, grown, fell };
+}
+
 function newSeason(teams, strengths, label, start, squads) {
   const kader = squads && squads.length === teams.length ? squads : makeSquads(teams, strengths);
   return {
@@ -14630,8 +14685,19 @@ export default function Tabellenrechner() {
             unterscheidet. Ergebnisse, Tabellen und Historie bleiben. Ohne diesen Knopf bleiben die Stärken auch nach
             dem Saisonwechsel unverändert.
           </p>
+          <p id="transfer-info">
+            <b>Transfers &amp; Entwicklung:</b> Jeder Spieler entwickelt sich um höchstens ±3, außerdem wechseln in jeder Liga mehrere
+            Spieler zu anderen Klubs (große Wechsel erscheinen als Nachricht). Die Stärken der Klubs ändern sich entsprechend.
+          </p>
+          {modal.transfers && <p className="lr-hint" id="transfer-result">{modal.transfers}</p>}
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
+            <button className="lr-btn" id="transfer-go" onClick={() => {
+              makePoint("Transfers & Entwicklung");
+              const res = transferWindow(data, COUNTRY[section].ids);
+              setData(res.data);
+              setModal({ type: "newstr", transfers: `${res.moves.length} Wechsel; ${res.grown} Spieler stärker, ${res.fell} schwächer.` });
+            }}>Transfers &amp; Entwicklung</button>
             <button className="lr-btn lr-btn-p" id="newstr-go" onClick={() => {
               makePoint("Neue Stärken");
               setData((d) => driftLeagues(d, COUNTRY[section].ids, section === "de"));
