@@ -13822,6 +13822,8 @@ export default function Tabellenrechner() {
               </select>
             </label>
             <button className="lr-btn lr-btn-sm" onClick={() => simulateMatchday("one")}>Spieltag simulieren</button>
+            <button className="lr-btn lr-btn-sm" id="mdreport-open" onClick={() => setModal({ type: "mdreport", leagueId: league.id, md: mdIdx })}
+              disabled={!currentMd.some((_, gi) => parsedResult(season.results, mdIdx, gi))} title="Spieltagsbericht: der ganze Spieltag in Worten">Spieltagsbericht</button>
             <button className="lr-btn lr-btn-sm" id="sim-five" onClick={() => simulateMatchday("five")}
               title="Die nächsten fünf Spieltage auf einmal simulieren (eingetragene Ergebnisse bleiben)">5 Spieltage</button>
             <button className="lr-btn lr-btn-sm" id="live-open" onClick={startLive}
@@ -14545,6 +14547,26 @@ export default function Tabellenrechner() {
           </div>
         </Modal>
       )}
+
+      {modal && modal.type === "mdreport" && (() => {
+        const rep = buildMatchdayReport(data, modal.leagueId, modal.md);
+        return (
+          <Modal onClose={() => setModal(null)}>
+            <div className="lr-k lr-k-report" id="mdreport">
+              <p className="lr-k-sub" style={{ margin: 0 }}>{LEAGUE_BY_ID[modal.leagueId].name} · {data.active[modal.leagueId].label}</p>
+              {rep ? (<>
+                <h3 id="mdreport-title">{rep.title}</h3>
+                {rep.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+                <small className="lr-hint">Automatisch geschrieben aus den Ergebnissen dieses Spieltags.</small>
+              </>) : <p className="lr-hint">Auf diesem Spieltag ist noch nichts gespielt.</p>}
+              <div className="lr-modal-foot">
+                <button className="lr-btn" onClick={() => setModal(null)}>Schließen</button>
+                {rep && <button className="lr-btn lr-btn-p" id="mdreport-publish" onClick={() => { setModal(null); setEditor({ title: rep.title, teaser: rep.teaser, body: rep.text, cat: "Spielbericht", team: "", section }); }}>Als Artikel veröffentlichen</button>}
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
 
       {modal && modal.type === "sync" && (
         <Modal onClose={() => setModal(null)}>
@@ -18503,9 +18525,13 @@ function buildMatchReport(data, leagueId, md, gi) {
     ...(Array.isArray(info.events) ? info.events.map((e) => ({ k: e.k, t: e.t, p: e.p, m: Number(e.m) || 0 })) : []),
   ].sort((x, y) => x.m - y.m);
 
-  const rows = computeTable(s.teams, fx, s.results);
+  // Tabelle zum Zeitpunkt des Spiels: nur Ergebnisse bis einschließlich dieses Spieltags (und davor, für die Veränderung)
+  const upTo = (n) => Object.fromEntries(Object.entries(s.results).filter(([k]) => Number(k.split(":")[0]) <= n));
+  const rows = computeTable(s.teams, fx, upTo(md));
+  const rowsBefore = md > 0 ? computeTable(s.teams, fx, upTo(md - 1)) : null;
   const rowH = rows.find((r) => r.idx === h);
   const rowA = rows.find((r) => r.idx === a);
+  const posBefore = (i) => { const r = rowsBefore && rowsBefore.find((x) => x.idx === i); return r && r.sp > 0 ? r.pos : null; };
   const strH = Number(s.strengths[h]) || 0;
   const strA = Number(s.strengths[a]) || 0;
   const gap = strH - strA;
@@ -18586,11 +18612,18 @@ function buildMatchReport(data, leagueId, md, gi) {
 
   // 4. Tabelle
   if (rowH && rowA) {
-    const pl = (r) => `Platz ${r.pos} mit ${r.pkt} ${r.pkt === 1 ? "Punkt" : "Punkten"}`;
+    const pl = (r, i) => `Platz ${r.pos} mit ${r.pkt} ${r.pkt === 1 ? "Punkt" : "Punkten"}${posBefore(i) && posBefore(i) !== r.pos ? ` (zuvor Platz ${posBefore(i)})` : ""}`;
     const sp = (r) => `${r.sp} ${r.sp === 1 ? "Spiel" : "Spielen"}`;
-    paragraphs.push(rowH.sp === rowA.sp
-      ? `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH)}, ${away} auf ${pl(rowA)}.`
-      : `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH)}, ${away} nach ${sp(rowA)} auf ${pl(rowA)}.`);
+    let tab = rowH.sp === rowA.sp
+      ? `Nach dem ${md + 1}. Spieltag steht ${home} auf ${pl(rowH, h)}, ${away} auf ${pl(rowA, a)}.`
+      : `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH, h)}, ${away} nach ${sp(rowA)} auf ${pl(rowA, a)}.`;
+    const lead = [[rowH, h, home], [rowA, a, away]].find(([r, i]) => r.pos === 1 && posBefore(i) && posBefore(i) !== 1);
+    if (lead) tab += ` ${lead[2]} übernimmt damit die Tabellenführung.`;
+    else {
+      const up = [[rowH, h, home], [rowA, a, away]].filter(([r, i]) => posBefore(i) && posBefore(i) - r.pos >= 3);
+      if (up.length) tab += ` ${up[0][2]} klettert um ${posBefore(up[0][1]) - up[0][0].pos} Plätze.`;
+    }
+    paragraphs.push(tab);
   }
 
   // 5. Rahmen
@@ -18603,6 +18636,116 @@ function buildMatchReport(data, leagueId, md, gi) {
 
   const title = resultHeadline({ h: home, a: away, hg, ag });
   return { title, paragraphs, teaser: paragraphs[0], text: paragraphs.join("\n\n"), home, away, hg, ag };
+}
+
+/**
+ * Spieltagsbericht: der ganze Spieltag einer Liga in Worten (Tore, höchster Sieg, Überraschungen, Torjäger, Tabellenspitze und -ende nach dem Spieltag).
+ * Liefert `{title, paragraphs, teaser, text, md, leagueName}` oder `null`, wenn auf diesem Spieltag noch nichts gespielt ist.
+ */
+function buildMatchdayReport(data, leagueId, md) {
+  const s = data.active && data.active[leagueId];
+  if (!s) return null;
+  const fx = makeFixtures(s.teams.length, s.seed);
+  if (!fx[md]) return null;
+  const lg = LEAGUE_BY_ID[leagueId] ? LEAGUE_BY_ID[leagueId].name : leagueId;
+  const games = [];
+  fx[md].forEach(([h, a], gi) => {
+    const r = parsedResult(s.results, md, gi);
+    if (r) games.push({ h, a, gi, hg: r[0], ag: r[1], raw: s.results[`${md}:${gi}`] });
+  });
+  if (!games.length) return null;
+  const all = fx[md].length;
+  const name = (i) => s.teams[i];
+  const goals = games.reduce((n, g) => n + g.hg + g.ag, 0);
+  const hw = games.filter((g) => g.hg > g.ag).length;
+  const dr = games.filter((g) => g.hg === g.ag).length;
+  const aw = games.length - hw - dr;
+  let hash = 2166136261;
+  const seedStr = `${leagueId}|${s.label}|${md}|spieltag`;
+  for (let i = 0; i < seedStr.length; i++) { hash ^= seedStr.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  const rnd = mulberry32(hash >>> 0);
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+  const part = games.length < all ? ` (bisher ${games.length} von ${all} Spielen)` : "";
+  const dates = seasonDates(s, fx.length);
+  const paragraphs = [];
+
+  let intro = `Am ${md + 1}. Spieltag der ${lg}${dates[md] ? ` (${fmtLong(dates[md])})` : ""}${part} fielen ${goals} ${goals === 1 ? "Tor" : "Tore"} in ${games.length} ${games.length === 1 ? "Spiel" : "Spielen"}`;
+  intro += ` – ${(goals / games.length).toFixed(1).replace(".", ",")} im Schnitt. `;
+  intro += `${hw} Heimsiege, ${dr} ${dr === 1 ? "Unentschieden" : "Unentschieden"} und ${aw} ${aw === 1 ? "Auswärtssieg" : "Auswärtssiege"}.`;
+  if (goals / games.length >= 3.5) intro += pick([" Ein Torfestival.", " Die Offensiven hatten das Sagen."]);
+  else if (goals / games.length <= 1.8) intro += pick([" Ein torarmer Spieltag.", " Die Defensiven dominierten."]);
+  paragraphs.push(intro);
+
+  // Highlights
+  const hl = [];
+  const big = [...games].sort((x, y) => Math.abs(y.hg - y.ag) - Math.abs(x.hg - x.ag) || (y.hg + y.ag) - (x.hg + x.ag))[0];
+  if (Math.abs(big.hg - big.ag) >= 2) {
+    const w = big.hg > big.ag ? big.h : big.a;
+    const l = big.hg > big.ag ? big.a : big.h;
+    hl.push(`Den höchsten Sieg feierte ${name(w)} mit ${Math.max(big.hg, big.ag)}:${Math.min(big.hg, big.ag)} gegen ${name(l)}.`);
+  }
+  const most = [...games].sort((x, y) => (y.hg + y.ag) - (x.hg + x.ag))[0];
+  if (most.hg + most.ag >= 5 && most !== big) hl.push(`Das torreichste Spiel war ${name(most.h)} gegen ${name(most.a)} (${most.hg}:${most.ag}).`);
+  const sens = games.filter((g) => sensation(g.hg, g.ag, s.strengths[g.h], s.strengths[g.a]));
+  sens.slice(0, 2).forEach((g) => {
+    const w = g.hg > g.ag ? g.h : g.a;
+    const l = g.hg > g.ag ? g.a : g.h;
+    hl.push(`Eine Überraschung gelang ${name(w)}: ${Math.max(g.hg, g.ag)}:${Math.min(g.hg, g.ag)} ${w === g.h ? "zu Hause gegen" : "bei"} ${name(l)}.`);
+  });
+  const scoreless = games.filter((g) => g.hg === 0 && g.ag === 0);
+  if (scoreless.length) hl.push(`Torlos blieb ${scoreless.length === 1 ? `${name(scoreless[0].h)} gegen ${name(scoreless[0].a)}` : `es in ${scoreless.length} Spielen`}.`);
+  if (hl.length) paragraphs.push(hl.join(" "));
+
+  // Torschützen des Spieltags
+  const byPlayer = {};
+  games.forEach((g) => (Array.isArray(g.raw.sc) ? g.raw.sc : []).forEach((x) => { if (x.p) { const k = `${x.p}|${x.t === "h" ? name(g.h) : name(g.a)}`; byPlayer[k] = (byPlayer[k] || 0) + 1; } }));
+  const multi = Object.entries(byPlayer).filter(([, n]) => n >= 2).sort((x, y) => y[1] - x[1]);
+  if (multi.length) {
+    const und = (arr) => (arr.length > 1 ? `${arr.slice(0, -1).join(", ")} und ${arr[arr.length - 1]}` : arr[0]);
+    const label = (n) => (n === 2 ? "Einen Doppelpack" : n === 3 ? "Einen Hattrick" : `${n} Tore`);
+    const groups = [];
+    [...new Set(multi.map(([, n]) => n))].forEach((n) => {
+      const who = multi.filter(([, c]) => c === n).slice(0, 4).map(([k]) => { const [p, t] = k.split("|"); return `${p} (${t})`; });
+      groups.push(`${label(n)} ${who.length > 1 ? "erzielten" : "erzielte"} ${und(who)}.`);
+    });
+    paragraphs.push(groups.join(" "));
+  }
+
+  // Tabelle nach dem Spieltag
+  const upTo = (n) => Object.fromEntries(Object.entries(s.results).filter(([k]) => Number(k.split(":")[0]) <= n));
+  const rows = computeTable(s.teams, fx, upTo(md));
+  const before = md > 0 ? computeTable(s.teams, fx, upTo(md - 1)) : null;
+  const lead = rows[0];
+  const leadBefore = before && before[0] && before[0].sp > 0 ? before[0] : null;
+  const n = rows.length;
+  let tab = lead.sp > 0
+    ? (leadBefore && leadBefore.idx !== lead.idx
+      ? `${name(lead.idx)} übernimmt mit ${lead.pkt} Punkten die Tabellenspitze von ${name(leadBefore.idx)}.`
+      : `${name(lead.idx)} ${md === 0 ? "führt die Tabelle an" : "bleibt Tabellenführer"} (${lead.pkt} Punkte).`)
+    : "";
+  if (rows[1] && rows[1].sp > 0 && lead.pkt - rows[1].pkt <= 2 && md > 0) tab += ` ${name(rows[1].idx)} liegt nur ${lead.pkt - rows[1].pkt === 0 ? "gleichauf" : `${lead.pkt - rows[1].pkt} ${lead.pkt - rows[1].pkt === 1 ? "Punkt" : "Punkte"} dahinter`}.`;
+  const last = rows[n - 1];
+  if (md >= 2 && last.sp > 0) tab += ` Am Tabellenende steht ${name(last.idx)} (${last.pkt} ${last.pkt === 1 ? "Punkt" : "Punkte"}).`;
+  if (tab.trim()) paragraphs.push(tab.trim());
+
+  const title = `${md + 1}. Spieltag ${lg}: ${goals} ${goals === 1 ? "Tor" : "Tore"}${lead.sp > 0 ? `, ${name(lead.idx)} vorn` : ""}`;
+  return { title, paragraphs, teaser: paragraphs[0], text: paragraphs.join("\n\n"), md, leagueName: lg, leagueId };
+}
+
+/** Rückblick auf den zuletzt gespielten Spieltag jeder Liga eines Abschnitts. */
+function sectionReviews(data, sec) {
+  const out = [];
+  COUNTRY[sec].ids.forEach((id) => {
+    const s = data.active[id];
+    if (!s) return;
+    const fx = makeFixtures(s.teams.length, s.seed);
+    let last = -1;
+    fx.forEach((round, mi) => { if (round.some((_, gi) => parsedResult(s.results, mi, gi))) last = mi; });
+    if (last < 0) return;
+    const rep = buildMatchdayReport(data, id, last);
+    if (rep) out.push(rep);
+  });
+  return out;
 }
 
 /** Meldungen, die sich automatisch aus den Ergebnissen ergeben (letzter gespielter Spieltag je Liga). */
@@ -19297,6 +19440,8 @@ function NewsTab({ data, section, onNew }) {
     .filter((a) => (!a.section || a.section === section) && (cat === "Alle" || a.cat === cat))
     .sort((x, y) => (Number(y.pinned) - Number(x.pinned)) || (y.date > x.date ? 1 : y.date < x.date ? -1 : 0));
   const results = useMemo(() => autoNews(data, section), [data, section]);
+  const reviews = useMemo(() => sectionReviews(data, section), [data, section]);
+  const [openRev, setOpenRev] = useState(null);
   const top = COUNTRY[section].top;
   const topSeason = data.active[top];
   const topRows = useMemo(() => (topSeason ? computeTable(topSeason.teams, makeFixtures(topSeason.teams.length, topSeason.seed), topSeason.results).slice(0, 5) : []), [topSeason]);
@@ -19322,6 +19467,16 @@ function NewsTab({ data, section, onNew }) {
             {["Alle", ...NEWS_CATS].map((c) => <button key={c} className="lr-k-chip" data-on={cat === c ? "1" : "0"} onClick={() => setCat(c)}>{c}</button>)}
           </div>
           {!list.length && <p className="lr-empty">Noch keine Artikel. Mit „Neuer Artikel“ schreibst du den ersten – oder veröffentliche einen Spielbericht direkt aus einem Spiel.</p>}
+          {reviews.length > 0 && cat === "Alle" && (
+            <div className="lr-k-card" id="news-reviews"><small>Spieltag-Rückblick</small>
+              {reviews.map((r) => (
+                <article key={r.leagueId} className="lr-k-art lr-k-rev" data-open={openRev === r.leagueId ? "1" : "0"} onClick={() => setOpenRev(openRev === r.leagueId ? null : r.leagueId)} role="button" tabIndex={0}>
+                  <small>{r.leagueName} · {r.md + 1}. Spieltag</small><b>{r.title}</b>
+                  {openRev === r.leagueId ? r.paragraphs.map((p, i) => <span key={i} className="lr-k-teaser" style={{ fontSize: 14, color: "var(--chalk)" }}>{p}</span>) : <span className="lr-k-teaser">{r.teaser}</span>}
+                </article>
+              ))}
+            </div>
+          )}
           {results.length > 0 && cat === "Alle" && (
             <div className="lr-k-card" id="news-auto"><small>Aus den Ergebnissen</small>
               {[...results].sort((x, y) => Number(y.sens) - Number(x.sens) || Math.abs(y.hg - y.ag) - Math.abs(x.hg - x.ag)).slice(0, 6).map((r) => (
