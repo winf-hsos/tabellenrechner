@@ -57,7 +57,7 @@ with sync_playwright() as p:
     pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
     ok(pg.locator(".lr-modal").count() == 0, "Escape schließt die Vereinsseite")
     # --- Spielbericht ---
-    pg.locator(".lr-rep").first.click(); pg.wait_for_selector("#match-modal")
+    pg.locator(".lr-rep").first.click(); pg.wait_for_selector("#match-modal"); pg.locator(".lr-k-tab", has_text="Ticker").click()
     ok(":" in pg.locator("#mr-score").inner_text() and pg.locator("#mr-score").inner_text() != "–:–", f"Spielbericht zeigt Ergebnis {pg.locator('#mr-score').inner_text()}")
     n0 = pg.locator("#mr-ticker .lr-k-ev").count()
     ok(n0 >= 2, f"Ticker mit Anpfiff/Abpfiff und Toren ({n0} Einträge)")
