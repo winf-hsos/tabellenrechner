@@ -10247,6 +10247,40 @@ async function persist(data) {
   }
 }
 
+/** Rückgängig-Punkt und Sicherungszeitpunkt: kleine Zusatzeinträge neben dem Hauptstand. */
+const SAVEPOINT_KEY = STORAGE_KEY + ":punkt";
+const BACKUP_KEY = STORAGE_KEY + ":sicherung";
+async function storeRead(key) {
+  try {
+    if (!window.storage) return null;
+    const r = await window.storage.get(key);
+    return r && r.value ? r.value : null;
+  } catch (e) { return null; }
+}
+async function storeWrite(key, val) {
+  try { return window.storage ? !!(await window.storage.set(key, val)) : false; } catch (e) { return false; }
+}
+/**
+ * Rückgängig-Punkt vor einer großen Aktion ablegen („Etikett\nZeitpunkt\nJSON“). Er belegt so viel Platz wie der Stand selbst; damit der
+ * Hauptstand nie wegen des Browser-Limits (~5 MB) scheitert, gibt es ihn nur, wenn beide zusammen sicher hineinpassen.
+ */
+async function writeSavePoint(data, label) {
+  try {
+    const json = JSON.stringify(data);
+    if (json.length * 2 + 400000 > 4400000) { await storeWrite(SAVEPOINT_KEY, ""); return null; }
+    const at = new Date().toISOString();
+    const ok = await storeWrite(SAVEPOINT_KEY, `${label}\n${at}\n${json}`);
+    return ok ? { label, at } : null;
+  } catch (e) { return null; }
+}
+const parseSavePointHead = (v) => {
+  if (!v) return null;
+  const i = v.indexOf("\n");
+  const j = v.indexOf("\n", i + 1);
+  return i > 0 && j > i ? { label: v.slice(0, i), at: v.slice(i + 1, j) } : null;
+};
+const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
+
 /* ================================================================== */
 /*  DFB-Pokal                                                         */
 /* ================================================================== */
@@ -11779,6 +11813,8 @@ div.lr-name { display: flex; align-items: center; }
 .lr-bracket div.g span { display: inline-flex; align-items: center; }
 .lr-bracket div.g span:first-child { flex: 1; justify-content: flex-end; text-align: right; }
 .lr-hist-n { display: inline-flex; align-items: center; }
+.lr-backup-hint { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 9px 12px; border: 1px solid #E8A33D; border-radius: 5px; background: rgba(232,163,61,0.10); font-size: 13px; }
+.lr-backup-hint span { flex: 1; min-width: 200px; }
 .lr-k-teaser { display: block; font-size: 12.5px; font-weight: 400; color: var(--chalk-dim); margin-top: 4px; line-height: 1.45; }
 .lr-k-report h3 { font-family: 'Oswald', sans-serif; font-weight: 500; font-size: 20px; margin: 4px 0 10px; }
 .lr-k-report p { font-size: 14.5px; line-height: 1.65; color: var(--chalk); margin: 0 0 12px; }
@@ -12725,6 +12761,9 @@ export default function Tabellenrechner() {
   const [editor, setEditor] = useState(null);
   const [tblMode, setTblMode] = useState("all");
   const [status, setStatus] = useState("");
+  const [savePoint, setSavePoint] = useState(null);
+  const [lastBackup, setLastBackup] = useState(null);
+  const [hintHidden, setHintHidden] = useState(false);
   const [openHist, setOpenHist] = useState(null);
   const saveTimer = useRef(null);
   const firstRun = useRef(true);
@@ -12754,6 +12793,38 @@ export default function Tabellenrechner() {
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => {
+    storeRead(SAVEPOINT_KEY).then((v) => setSavePoint(parseSavePointHead(v)));
+    storeRead(BACKUP_KEY).then((v) => setLastBackup(v));
+  }, []);
+  /** Vor einer großen Aktion den aktuellen Stand als Rückgängig-Punkt ablegen. */
+  const makePoint = (label) => {
+    if (!data) return;
+    writeSavePoint(data, label).then((p) => setSavePoint(p));
+  };
+  const markBackup = () => {
+    const at = new Date().toISOString();
+    setLastBackup(at);
+    storeWrite(BACKUP_KEY, at);
+  };
+  const restorePoint = async () => {
+    const v = await storeRead(SAVEPOINT_KEY);
+    const head = parseSavePointHead(v);
+    if (!head) { setSavePoint(null); return; }
+    const json = v.slice(v.indexOf("\n", v.indexOf("\n") + 1) + 1);
+    try {
+      const d = normalize(JSON.parse(json));
+      setData(d);
+      setMd(ZERO_MD);
+      setCupRound(0);
+      setOpenHist(null);
+      setStatus(`Zurückgesetzt auf den Stand vor „${head.label}“`);
+    } catch (e) { setStatus("Der Rückgängig-Punkt war nicht lesbar"); }
+    await storeWrite(SAVEPOINT_KEY, "");
+    setSavePoint(null);
+    setModal(null);
+  };
+
   // Andere Ligen laufen im Hintergrund mit, solange der Schalter an ist: sie spielen genau so viele Spieltage wie die Bundesliga.
   const syncOn = !!(data && data.syncOthers);
   const bl1Progress = data ? germanProgress(data) : 0;
@@ -12768,7 +12839,13 @@ export default function Tabellenrechner() {
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       persistUi({ tab, section, md, cupRound, euSel, euPh, euMd });
-      const ok = await persist(data);
+      let ok = await persist(data);
+      if (!ok && savePoint) {
+        // Zu wenig Platz: der Rückgängig-Punkt weicht, der Hauptstand hat Vorrang.
+        await storeWrite(SAVEPOINT_KEY, "");
+        setSavePoint(null);
+        ok = await persist(data);
+      }
       setStatus(ok ? "Gespeichert" : "Nicht gespeichert — unter Historie „Sichern“ eine Kopie anlegen");
       if (ok) setTimeout(() => setStatus(""), 1800);
     }, 500);
@@ -13060,6 +13137,7 @@ export default function Tabellenrechner() {
   const archive = archiveSeason;
 
   const closeOne = () => {
+    makePoint("Saison abschließen");
     setData((d) => {
       const entry = archive(d, league.id);
       const s = d.active[league.id];
@@ -13370,6 +13448,7 @@ export default function Tabellenrechner() {
 
   /** Wirklich alles: Deutschland mit DFB-Pokal und Europapokal, danach alle anderen Länder samt Pokalen, eigene Ligen und eigene Pokale. */
   const playEverything = () => {
+    makePoint("Alles durchspielen");
     setData((d) => playWholeSeason(d, evDrift));
     setMd(() => ({ ...ZERO_MD, ...Object.fromEntries(Object.keys(md).map((k) => [k, 0])) }));
     setCupRound(0);
@@ -13381,6 +13460,7 @@ export default function Tabellenrechner() {
   /** Mehrere Saisons hintereinander (alles wie „Alles durchspielen“), Saison für Saison mit Fortschrittsanzeige; gespeichert wird einmal am Ende. */
   const playSeasons = (n) => {
     const drift = evDrift;
+    makePoint(`${n} Saisons durchspielen`);
     let cur = data;
     let i = 0;
     const startLen = (data.history || []).length;
@@ -13394,6 +13474,11 @@ export default function Tabellenrechner() {
           for (const behalten of [5, 3, 1, 0]) {
             final = { ...cur, history: compactBatchHistory(cur.history, neu, behalten) };
             if (JSON.stringify(final).length < 4000000) break;
+          }
+          // Reicht das nicht (sehr viele Saisons über mehrere Läufe), fallen die allerältesten Einträge weg.
+          let guard = 0;
+          while (JSON.stringify(final).length >= 4000000 && final.history.length > 500 && guard++ < 12) {
+            final = { ...final, history: final.history.slice(0, Math.floor(final.history.length * 0.85)) };
           }
         }
         setData(() => final);
@@ -13415,6 +13500,7 @@ export default function Tabellenrechner() {
 
   /** Alle Wettbewerbe zu Ende spielen, ins Archiv legen und die nächste Saison beginnen. */
   const playAll = () => {
+    makePoint("Saison durchspielen");
     const played = playAllCompetitions(data);
     const plan = autoPromotionPlan(played);
     setData(() => played);
@@ -13432,6 +13518,7 @@ export default function Tabellenrechner() {
    * Zurückgesetzt werden Ergebnisse, Spielplan, Pokal, Historie und die Saison.
    */
   const neuBeginnen = () => {
+    makePoint("Neu beginnen");
     setData((d) => {
       const active = {};
       ALL_LEAGUE_IDS.forEach((id) => {
@@ -13464,6 +13551,7 @@ export default function Tabellenrechner() {
     a.download = "tabellenrechner.json";
     a.click();
     URL.revokeObjectURL(url);
+    markBackup();
   };
 
   const kpush = (v) => setKstack((st) => [...st, v]);
@@ -13539,6 +13627,8 @@ export default function Tabellenrechner() {
             <div className="lr-top-r">
               <div className="lr-status">{status || "\u00a0"}</div>
               <span className="lr-build" id="build-info" title="Stand dieser Seite">Stand {BUILD_INFO}</span>
+              {savePoint && <button className="lr-btn lr-btn-sm" id="undo-open" onClick={() => setModal({ type: "undo" })}
+                title={`Stand vor „${savePoint.label}“ wiederherstellen`}>↩ Rückgängig: {savePoint.label}</button>}
               {section !== "nt" && <button className="lr-btn lr-btn-sm" id="sync-open" onClick={() => setModal({ type: "sync" })}
                 title="Alle Ligen außer den deutschen im Hintergrund auf den Spieltag der Bundesliga bringen">Ligen angleichen{data.syncOthers ? " ✓" : ""}</button>}
               {section !== "nt" && <button className="lr-btn lr-btn-sm" id="fc27-open" onClick={() => setModal({ type: "fc27" })}
@@ -13571,6 +13661,13 @@ export default function Tabellenrechner() {
             <SearchBox data={data} />
           </div>
 
+          {ready && data && !hintHidden && data.history.length + Object.keys(data.active.bl1.results || {}).length >= 20 && (lastBackup == null || daysSince(lastBackup) >= 7) && (
+            <div className="lr-backup-hint" id="backup-hint">
+              <span>{lastBackup == null ? "Dein Stand ist noch nie gesichert worden." : `Die letzte Sicherung ist ${daysSince(lastBackup)} Tage alt.`} Der Stand liegt nur in diesem Browser.</span>
+              <button className="lr-btn lr-btn-sm lr-btn-p" id="backup-hint-go" onClick={() => setModal({ type: "backup" })}>Jetzt sichern</button>
+              <button className="lr-btn lr-btn-sm" id="backup-hint-later" onClick={() => setHintHidden(true)}>Später</button>
+            </div>
+          )}
           <nav className="lr-tabs">
             {section === "cu" ? (
               <>
@@ -14122,8 +14219,22 @@ export default function Tabellenrechner() {
           }} />
       )}
 
+      {modal && modal.type === "undo" && savePoint && (
+        <Modal onClose={() => setModal(null)}>
+          <h2>Rückgängig: {savePoint.label}</h2>
+          <p>
+            Stellt den Stand von {new Date(savePoint.at).toLocaleString("de-DE")} wieder her, also den Zustand vor „{savePoint.label}“.
+            Alles, was seither passiert ist, geht verloren.
+          </p>
+          <div className="lr-modal-foot">
+            <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
+            <button className="lr-btn lr-btn-p" id="undo-go" onClick={restorePoint}>Stand wiederherstellen</button>
+          </div>
+        </Modal>
+      )}
+
       {modal && modal.type === "backup" && (
-        <BackupModal data={data} onClose={() => setModal(null)}
+        <BackupModal data={data} onSaved={markBackup} lastBackup={lastBackup} onClose={() => setModal(null)}
           onRestore={(d) => { setData(d); setMd(ZERO_MD); setModal(null); setStatus("Wiederhergestellt"); }} />
       )}
 
@@ -14465,7 +14576,7 @@ export default function Tabellenrechner() {
           </p>
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
-            <button className="lr-btn lr-btn-p" id="fc27-go" onClick={() => { setData((d) => applyFc27(d)); setModal(null); }}>Stärken setzen</button>
+            <button className="lr-btn lr-btn-p" id="fc27-go" onClick={() => { makePoint("EA FC 27"); setData((d) => applyFc27(d)); setModal(null); }}>Stärken setzen</button>
           </div>
         </Modal>
       )}
@@ -14481,6 +14592,7 @@ export default function Tabellenrechner() {
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
             <button className="lr-btn lr-btn-p" id="newstr-go" onClick={() => {
+              makePoint("Neue Stärken");
               setData((d) => driftLeagues(d, COUNTRY[section].ids, section === "de"));
               setModal(null);
             }}>Neue Stärken bestimmen</button>
@@ -14498,7 +14610,8 @@ export default function Tabellenrechner() {
           </p>
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
-            <button className="lr-btn lr-btn-p" onClick={() => {
+            <button className="lr-btn lr-btn-p" id="reset-go" onClick={() => {
+              makePoint("Alles zurücksetzen");
               setData(freshData());
               setMd(ZERO_MD);
               setCupRound(0);
@@ -15547,7 +15660,7 @@ function EuropaTab({ data, setData, drawShare, surprise, selId, setSelId, ph, se
 }
 
 /** Stand als Text sichern oder aus einer Sicherung wiederherstellen (funktioniert auch ohne Dateidownload). */
-function BackupModal({ data, onClose, onRestore }) {
+function BackupModal({ data, onClose, onRestore, onSaved, lastBackup }) {
   const text = useMemo(() => JSON.stringify(data), [data]);
   const [paste, setPaste] = useState("");
   const [msg, setMsg] = useState("");
@@ -15559,6 +15672,30 @@ function BackupModal({ data, onClose, onRestore }) {
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) { /* weiter */ }
     if (!ok) { try { ok = document.execCommand("copy"); } catch (e) { ok = false; } }
     setMsg(ok ? "In die Zwischenablage kopiert. Füge den Text in eine Notiz oder Datei ein." : "Der Text ist markiert: mit Strg+C (Mac: Cmd+C) kopieren.");
+    if (ok && onSaved) onSaved();
+  };
+  const alsDatei = () => {
+    try {
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tabellenrechner-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg("Sicherung als Datei gespeichert (Downloads-Ordner). Hebe sie an einem sicheren Ort auf.");
+      if (onSaved) onSaved();
+    } catch (e) {
+      setMsg("Der Download geht hier nicht – bitte „Alles markieren und kopieren“ benutzen.");
+    }
+  };
+  const dateiLesen = (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { setPaste(String(r.result || "")); setMsg(`Datei „${f.name}“ gelesen. Mit „Wiederherstellen“ ersetzt sie den aktuellen Stand.`); };
+    r.onerror = () => setMsg("Die Datei konnte nicht gelesen werden.");
+    r.readAsText(f);
   };
   const wiederherstellen = () => {
     try {
@@ -15579,10 +15716,13 @@ function BackupModal({ data, onClose, onRestore }) {
       <textarea ref={ref} readOnly value={text} aria-label="Sicherung"
         style={{ width: "100%", height: 90, boxSizing: "border-box", fontSize: 11, background: "var(--panel)", color: "var(--chalk)", border: "1px solid var(--line)", borderRadius: 4 }} />
       <div className="lr-modal-foot" style={{ justifyContent: "flex-start", marginTop: 8 }}>
-        <button className="lr-btn lr-btn-p" id="backup-copy" onClick={kopieren}>Alles markieren und kopieren</button>
+        <button className="lr-btn lr-btn-p" id="backup-file" onClick={alsDatei}>Als Datei speichern</button>
+        <button className="lr-btn" id="backup-copy" onClick={kopieren}>Alles markieren und kopieren</button>
       </div>
+      <p className="lr-hint" style={{ margin: "6px 0 0" }}>{lastBackup ? `Letzte Sicherung: ${new Date(lastBackup).toLocaleString("de-DE")}.` : "Noch keine Sicherung gemacht."}</p>
       <h3 style={{ marginTop: 18, fontSize: 14 }}>Wiederherstellen</h3>
-      <p style={{ marginTop: 4 }}>Füge hier eine zuvor kopierte Sicherung ein. Der aktuelle Stand wird dabei ersetzt.</p>
+      <p style={{ marginTop: 4 }}>Wähle eine gespeicherte Sicherungsdatei oder füge den kopierten Text ein. Der aktuelle Stand wird dabei ersetzt.</p>
+      <input type="file" id="backup-filein" accept=".json,.txt,application/json,text/plain" onChange={dateiLesen} style={{ marginBottom: 8, fontSize: 12 }} />
       <textarea value={paste} onChange={(e) => setPaste(e.target.value)} aria-label="Sicherung einfügen" id="backup-paste"
         style={{ width: "100%", height: 70, boxSizing: "border-box", fontSize: 11, background: "var(--panel)", color: "var(--chalk)", border: "1px solid var(--line)", borderRadius: 4 }} />
       {msg && <p style={{ margin: "8px 0 0", fontSize: 12 }}>{msg}</p>}
