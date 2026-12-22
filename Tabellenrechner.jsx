@@ -21282,7 +21282,7 @@ function HistStats({ groups, base }) {
         <table className="lr-tbl" id="hist-et">
           <thead><tr><th className="c-pos" style={{ textAlign: "left", paddingLeft: 8 }}>#</th><th>Mannschaft</th><th className="lr-hide-sm">Sais.</th><th>Sp</th><th className="lr-hide-sm">S</th><th className="lr-hide-sm">U</th><th className="lr-hide-sm">N</th><th className="lr-hide-sm">Tore</th><th>Diff</th><th>Pkt</th><th>🏆</th></tr></thead>
           <tbody>
-            {et.rows.slice(0, 30).map((r) => (
+            {et.rows.map((r) => (
               <tr key={r.name}>
                 <td className="pos">{r.pos}</td>
                 <td className="name"><Logo name={r.name} /><TeamLink name={r.name} /></td>

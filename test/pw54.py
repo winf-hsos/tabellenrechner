@@ -47,7 +47,7 @@ with sync_playwright() as p:
     st = json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
     base = st["eternalBase"]["bl1"]
     ok(base["saisons"] >= 15 and sum(c[1] for c in base["clubs"].values()) == base["saisons"] * 18 * 34, f"Basis: {base['saisons']} verkürzte Saisons aufsummiert")
-    ok(0.9 * 25 * 612 <= sp <= 25 * 612, f"Spiele der angezeigten 30 Klubs ≈ 25 Saisons × 612 ({sp} von {25*612})")
+    ok(sp == 25 * 612, f"alle Klubs: Summe der Spiele = 25 Saisons × 612 ({sp})")
     tit = sum(int((r.locator("td").nth(10).inner_text() or "0")) for r in pg.locator("#hist-et tbody tr").all())
     ok(tit == 25, f"25 Titel verteilt ({tit})")
     ok(pg.locator("#hist-et tbody tr").count() >= 18, "Ewige Tabelle auch mit verkürzten Einträgen")
