@@ -2597,9 +2597,9 @@ function scaleSquadTo(squad, ziel) {
 const SCORE_WEIGHT = { ST: 10, MF: 5, ABW: 1.6, TW: 0.05 };
 
 /** n Torschützen aus einem Kader ziehen, gewichtet nach Position und Stärke. */
-function goalScorers(squad, n) {
+function goalScorers(squad, n, fehlen) {
   if (!n || !squad) return [];
-  const spieler = playersOf(squad);
+  const spieler = fehlen && fehlen.size ? playersOf(squad).filter((pl) => !fehlen.has(pl.n)) : playersOf(squad);
   if (!spieler.length) return [];
   const gew = spieler.map((pl) => {
     const w = SCORE_WEIGHT[pl.p] || 1;
@@ -2617,10 +2617,10 @@ function goalScorers(squad, n) {
 }
 
 /** Torschützen samt Minuten für eine Partie würfeln, chronologisch sortiert. */
-function makeGoals(squadH, squadA, hg, ag) {
+function makeGoals(squadH, squadA, hg, ag, out) {
   const list = [];
-  goalScorers(squadH, hg).forEach((p) => list.push({ t: "h", p, m: 1 + Math.floor(Math.random() * 90) }));
-  goalScorers(squadA, ag).forEach((p) => list.push({ t: "a", p, m: 1 + Math.floor(Math.random() * 90) }));
+  goalScorers(squadH, hg, out && out.h).forEach((p) => list.push({ t: "h", p, m: 1 + Math.floor(Math.random() * 90) }));
+  goalScorers(squadA, ag, out && out.a).forEach((p) => list.push({ t: "a", p, m: 1 + Math.floor(Math.random() * 90) }));
   return list.sort((x, y) => x.m - y.m);
 }
 
@@ -10058,6 +10058,61 @@ function driftLeagues(d, ids, mitDe) {
   return out;
 }
 
+/**
+ * Transferfenster auf Knopfdruck: jeder Spieler entwickelt sich um −3 bis +3 (Torhüter und Abwehr langsamer), danach wechseln innerhalb jeder Liga
+ * mehrere Spieler zu anderen Klubs (Kader bleiben 15–25 Spieler, Namen bleiben eindeutig). Wechsel ab Stärke 78 erscheinen als Nachricht.
+ * Gibt `{data, moves, grown, fell}` zurück; `rnd` (Standard `Math.random`) macht den Ablauf testbar.
+ */
+function transferWindow(d, ids, rnd) {
+  const R = rnd || Math.random;
+  const active = { ...d.active };
+  const moves = [];
+  let grown = 0;
+  let fell = 0;
+  const news = [];
+  ids.forEach((id) => {
+    const s = d.active[id];
+    if (!s || !s.squads) return;
+    // 1) Entwicklung
+    let squads = s.squads.map((q) => {
+      const p = q.p.map((pl) => {
+        const spread = pl.p === "TW" || pl.p === "ABW" ? 2 : 3;
+        const step = Math.round((R() * 2 - 1) * spread);
+        if (step > 0) grown++; else if (step < 0) fell++;
+        return { ...pl, s: Math.max(1, Math.min(100, (Number(pl.s) || 1) + step)) };
+      });
+      return { ...q, p };
+    });
+    // 2) Wechsel
+    const n = squads.length;
+    const count = Math.max(1, Math.round(n * 0.6));
+    for (let k = 0; k < count; k++) {
+      const from = Math.floor(R() * n);
+      let to = Math.floor(R() * n);
+      if (to === from) to = (to + 1) % n;
+      const A = squads[from];
+      const B = squads[to];
+      if (A.p.length <= 15 || B.p.length >= 25) continue;
+      // Käufer nimmt eher einen Spieler, der zu ihm passt (nicht besser als sein bester auf der Position)
+      const cand = A.p.filter((pl) => pl.b || R() < 0.35);
+      if (!cand.length) continue;
+      const pl = cand[Math.floor(R() * cand.length)];
+      squads = squads.map((q, i) => (i === from ? autoLineup({ ...q, p: q.p.filter((x) => x.n !== pl.n) })
+        : i === to ? autoLineup({ ...q, p: [...q.p, { ...pl, b: true }] }) : q));
+      moves.push({ id, name: pl.n, p: pl.p, str: pl.s, from: s.teams[from], to: s.teams[to] });
+    }
+    squads = squads.map((q) => autoLineup(q));
+    active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
+  });
+  const big = moves.filter((m) => m.str >= 78).sort((a, b) => b.str - a.str).slice(0, 8);
+  big.forEach((m) => news.push({
+    id: newId("a"), title: `${m.name} wechselt zu ${m.to}`, teaser: `${m.from} → ${m.to}`,
+    body: `${m.name} (${POS_NAMES[m.p] || m.p}, Stärke ${m.str}) verlässt ${m.from} und schließt sich ${m.to} an.`,
+    date: todayISO(), cat: "Transfer", section: sectionOfLeagueId(m.id), team: m.to, pinned: false, img: "",
+  }));
+  return { data: { ...d, active, news: [...news, ...(d.news || [])] }, moves, grown, fell };
+}
+
 function newSeason(teams, strengths, label, start, squads) {
   const kader = squads && squads.length === teams.length ? squads : makeSquads(teams, strengths);
   return {
@@ -10247,6 +10302,40 @@ async function persist(data) {
   }
 }
 
+/** Rückgängig-Punkt und Sicherungszeitpunkt: kleine Zusatzeinträge neben dem Hauptstand. */
+const SAVEPOINT_KEY = STORAGE_KEY + ":punkt";
+const BACKUP_KEY = STORAGE_KEY + ":sicherung";
+async function storeRead(key) {
+  try {
+    if (!window.storage) return null;
+    const r = await window.storage.get(key);
+    return r && r.value ? r.value : null;
+  } catch (e) { return null; }
+}
+async function storeWrite(key, val) {
+  try { return window.storage ? !!(await window.storage.set(key, val)) : false; } catch (e) { return false; }
+}
+/**
+ * Rückgängig-Punkt vor einer großen Aktion ablegen („Etikett\nZeitpunkt\nJSON“). Er belegt so viel Platz wie der Stand selbst; damit der
+ * Hauptstand nie wegen des Browser-Limits (~5 MB) scheitert, gibt es ihn nur, wenn beide zusammen sicher hineinpassen.
+ */
+async function writeSavePoint(data, label) {
+  try {
+    const json = JSON.stringify(data);
+    if (json.length * 2 + 400000 > 4400000) { await storeWrite(SAVEPOINT_KEY, ""); return null; }
+    const at = new Date().toISOString();
+    const ok = await storeWrite(SAVEPOINT_KEY, `${label}\n${at}\n${json}`);
+    return ok ? { label, at } : null;
+  } catch (e) { return null; }
+}
+const parseSavePointHead = (v) => {
+  if (!v) return null;
+  const i = v.indexOf("\n");
+  const j = v.indexOf("\n", i + 1);
+  return i > 0 && j > i ? { label: v.slice(0, i), at: v.slice(i + 1, j) } : null;
+};
+const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
+
 /* ================================================================== */
 /*  DFB-Pokal                                                         */
 /* ================================================================== */
@@ -10314,14 +10403,15 @@ function torGewichte(squad) {
 
 /** Karten für ein Spiel auslosen: gelb (im Mittel knapp 2 je Team), selten Gelb-Rot und Rot. Das Ergebnis hängt nur von Spielschlüssel und Ergebnis ab, ist also bei jedem Öffnen dasselbe. */
 const KARTE_GEWICHT = { TW: 0.1, ABW: 1.4, MF: 1.2, ST: 0.7 };
-function drawCards(sqH, sqA, key, hg, ag) {
+function drawCards(sqH, sqA, key, hg, ag, fehlen) {
   let hash = 2166136261;
   const str = `${key}|${hg}:${ag}`;
   for (let i = 0; i < str.length; i++) { hash ^= str.charCodeAt(i); hash = Math.imul(hash, 16777619); }
   const rnd = mulberry32(hash >>> 0);
   const out = [];
   [["h", sqH], ["a", sqA]].forEach(([t, sq]) => {
-    const spieler = ((sq && sq.p) || []).filter((pl) => !pl.b);
+    const fehlt = fehlen && fehlen[t];
+    const spieler = ((sq && sq.p) || []).filter((pl) => !pl.b && !(fehlt && fehlt.has(pl.n)));
     if (!spieler.length) return;
     const w = spieler.map((pl) => KARTE_GEWICHT[pl.p] || 1);
     const summe = w.reduce((x, y) => x + y, 0);
@@ -11779,6 +11869,15 @@ div.lr-name { display: flex; align-items: center; }
 .lr-bracket div.g span { display: inline-flex; align-items: center; }
 .lr-bracket div.g span:first-child { flex: 1; justify-content: flex-end; text-align: right; }
 .lr-hist-n { display: inline-flex; align-items: center; }
+.lr-home-card { margin-bottom: 16px; }
+.lr-abs { color: #E8A33D; font-style: normal; font-size: 12px; }
+.lr-abs[data-abs="rot"], .lr-abs[data-abs="gelb"], .lr-abs[data-abs="gelbrot"] { color: #E4514A; }
+.lr-home-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.lr-home-name { display: inline-flex; align-items: center; background: none; border: 0; color: var(--chalk); font-size: 20px; padding: 0; cursor: pointer; }
+.lr-home-name .lr-logo { width: 34px; height: 34px; }
+.lr-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+.lr-backup-hint { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 9px 12px; border: 1px solid #E8A33D; border-radius: 5px; background: rgba(232,163,61,0.10); font-size: 13px; }
+.lr-backup-hint span { flex: 1; min-width: 200px; }
 .lr-k-teaser { display: block; font-size: 12.5px; font-weight: 400; color: var(--chalk-dim); margin-top: 4px; line-height: 1.45; }
 .lr-k-report h3 { font-family: 'Oswald', sans-serif; font-weight: 500; font-size: 20px; margin: 4px 0 10px; }
 .lr-k-report p { font-size: 14.5px; line-height: 1.65; color: var(--chalk); margin: 0 0 12px; }
@@ -12009,10 +12108,12 @@ function playAllCompetitions(d) {
   LEAGUE_IDS.forEach((id) => {
     const s = d.active[id];
     const results = { ...s.results };
+    const av = newAvail();
     makeFixtures(s.teams.length, s.seed).forEach((round, i) => round.forEach(([h, a], gi) => {
-      if (parsedResult(results, i, gi)) return;
-      const [hg, ag] = sim(s.strengths[h], s.strengths[a], false, formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-      results[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+      const have = parsedResult(results, i, gi);
+      if (have) { availRecord(av, s, id, i, gi, h, a, have[0], have[1]); return; }
+      const g = simLeagueGame(s, id, av, i, gi, h, a, drawShare, surprise);
+      results[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
     }));
     out.active[id] = { ...s, results };
   });
@@ -12498,11 +12599,12 @@ function playLeagues(d, ids) {
   ids.forEach((id) => {
     const s = d.active[id];
     const results = { ...s.results };
+    const av = newAvail();
     makeFixtures(s.teams.length, s.seed).forEach((round, i) => round.forEach(([h, a], gi) => {
-      if (parsedResult(results, i, gi)) return;
-      const [hg, ag] = simulateMatch(s.strengths[h], s.strengths[a], false, drawShare, surprise,
-        formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-      results[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+      const have = parsedResult(results, i, gi);
+      if (have) { availRecord(av, s, id, i, gi, h, a, have[0], have[1]); return; }
+      const g = simLeagueGame(s, id, av, i, gi, h, a, drawShare, surprise);
+      results[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
     }));
     active[id] = { ...s, results };
   });
@@ -12530,12 +12632,13 @@ function playLeaguesTo(d, ids, n) {
     const s = d.active[id];
     if (!s) return;
     let results = null;
+    const av = newAvail();
     makeFixtures(s.teams.length, s.seed).slice(0, n).forEach((round, i) => round.forEach(([h, a], gi) => {
-      if (parsedResult((results || s.results), i, gi)) return;
+      const have = parsedResult((results || s.results), i, gi);
+      if (have) { availRecord(av, s, id, i, gi, h, a, have[0], have[1]); return; }
       if (!results) results = { ...s.results };
-      const [hg, ag] = simulateMatch(s.strengths[h], s.strengths[a], false, drawShare, surprise,
-        formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-      results[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+      const g = simLeagueGame(s, id, av, i, gi, h, a, drawShare, surprise);
+      results[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
     }));
     if (results) { active[id] = { ...s, results }; changed = true; }
   });
@@ -12725,6 +12828,9 @@ export default function Tabellenrechner() {
   const [editor, setEditor] = useState(null);
   const [tblMode, setTblMode] = useState("all");
   const [status, setStatus] = useState("");
+  const [savePoint, setSavePoint] = useState(null);
+  const [lastBackup, setLastBackup] = useState(null);
+  const [hintHidden, setHintHidden] = useState(false);
   const [openHist, setOpenHist] = useState(null);
   const saveTimer = useRef(null);
   const firstRun = useRef(true);
@@ -12739,7 +12845,7 @@ export default function Tabellenrechner() {
         // Nur übernehmen, was zum gespeicherten Stand passt.
         const sec = SECTION_KEYS.indexOf(ui.section) >= 0 ? ui.section : "de";
         setSection(sec);
-        const okTabs = [...COUNTRY[sec].ids, "cup", COUNTRY[sec].euroTab || "euro", "top", "cal", "hist", "news", "clubs", ...(COUNTRY[sec].extraTabs || [])];
+        const okTabs = [...COUNTRY[sec].ids, "cup", COUNTRY[sec].euroTab || "euro", "top", "cal", "hist", "news", "clubs", "home", ...(COUNTRY[sec].extraTabs || [])];
         if (typeof ui.tab === "string" && okTabs.indexOf(ui.tab) >= 0) setTab(ui.tab);
         else if (sec !== "de") setTab(COUNTRY[sec].first);
         if (ui.md && typeof ui.md === "object") setMd({ ...ZERO_MD, ...ui.md });
@@ -12753,6 +12859,38 @@ export default function Tabellenrechner() {
     });
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    storeRead(SAVEPOINT_KEY).then((v) => setSavePoint(parseSavePointHead(v)));
+    storeRead(BACKUP_KEY).then((v) => setLastBackup(v));
+  }, []);
+  /** Vor einer großen Aktion den aktuellen Stand als Rückgängig-Punkt ablegen. */
+  const makePoint = (label) => {
+    if (!data) return;
+    writeSavePoint(data, label).then((p) => setSavePoint(p));
+  };
+  const markBackup = () => {
+    const at = new Date().toISOString();
+    setLastBackup(at);
+    storeWrite(BACKUP_KEY, at);
+  };
+  const restorePoint = async () => {
+    const v = await storeRead(SAVEPOINT_KEY);
+    const head = parseSavePointHead(v);
+    if (!head) { setSavePoint(null); return; }
+    const json = v.slice(v.indexOf("\n", v.indexOf("\n") + 1) + 1);
+    try {
+      const d = normalize(JSON.parse(json));
+      setData(d);
+      setMd(ZERO_MD);
+      setCupRound(0);
+      setOpenHist(null);
+      setStatus(`Zurückgesetzt auf den Stand vor „${head.label}“`);
+    } catch (e) { setStatus("Der Rückgängig-Punkt war nicht lesbar"); }
+    await storeWrite(SAVEPOINT_KEY, "");
+    setSavePoint(null);
+    setModal(null);
+  };
 
   // Andere Ligen laufen im Hintergrund mit, solange der Schalter an ist: sie spielen genau so viele Spieltage wie die Bundesliga.
   const syncOn = !!(data && data.syncOthers);
@@ -12768,7 +12906,13 @@ export default function Tabellenrechner() {
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       persistUi({ tab, section, md, cupRound, euSel, euPh, euMd });
-      const ok = await persist(data);
+      let ok = await persist(data);
+      if (!ok && savePoint) {
+        // Zu wenig Platz: der Rückgängig-Punkt weicht, der Hauptstand hat Vorrang.
+        await storeWrite(SAVEPOINT_KEY, "");
+        setSavePoint(null);
+        ok = await persist(data);
+      }
       setStatus(ok ? "Gespeichert" : "Nicht gespeichert — unter Historie „Sichern“ eine Kopie anlegen");
       if (ok) setTimeout(() => setStatus(""), 1800);
     }, 500);
@@ -12993,10 +13137,8 @@ export default function Tabellenrechner() {
     if (!pair) return;
     const [h, a] = pair;
     updateSeason(league.id, (sn) => {
-      const [hg, ag] = simulateMatch(sn.strengths[h], sn.strengths[a], false, drawShare, surprise,
-        formationTilt(sn.squads[h].f), formationTilt(sn.squads[a].f));
-      const sc = makeGoals(sn.squads[h], sn.squads[a], hg, ag);
-      return { ...sn, results: { ...sn.results, [`${mdIdx}:${gi}`]: { h: String(hg), a: String(ag), sc } } };
+      const g = simLeagueGame(sn, league.id, availBefore(sn, league.id, mdIdx), mdIdx, gi, h, a, drawShare, surprise);
+      return { ...sn, results: { ...sn.results, [`${mdIdx}:${gi}`]: { h: String(g.hg), a: String(g.ag), sc: g.sc } } };
     });
   };
 
@@ -13041,12 +13183,14 @@ export default function Tabellenrechner() {
       // „fünf“: die nächsten fünf Spieltage ab dem gezeigten, nur offene Spiele (eingetragene Ergebnisse bleiben)
       const list = which === "all" ? fixtures.map((_, i) => i)
         : which === "five" ? fixtures.map((_, i) => i).slice(mdIdx, mdIdx + 5) : [mdIdx];
+      // Sperren und Verletzungen: Stand vor dem ersten Spieltag der Liste, danach fortlaufend
+      const av = availBefore(s, league.id, list[0], fixtures);
       list.forEach((i) => {
         fixtures[i].forEach(([h, a], gi) => {
-          if (which !== "one" && parsedResult(s.results, i, gi)) return;
-          const [hg, ag] = simulateMatch(s.strengths[h], s.strengths[a], false, drawShare, surprise,
-            formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
-          r[`${i}:${gi}`] = { h: String(hg), a: String(ag), sc: makeGoals(s.squads[h], s.squads[a], hg, ag) };
+          const have = parsedResult(r, i, gi);
+          if (which !== "one" && have) { availRecord(av, s, league.id, i, gi, h, a, have[0], have[1]); return; }
+          const g = simLeagueGame(s, league.id, av, i, gi, h, a, drawShare, surprise);
+          r[`${i}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
         });
       });
       return { ...s, results: r };
@@ -13060,6 +13204,7 @@ export default function Tabellenrechner() {
   const archive = archiveSeason;
 
   const closeOne = () => {
+    makePoint("Saison abschließen");
     setData((d) => {
       const entry = archive(d, league.id);
       const s = d.active[league.id];
@@ -13370,6 +13515,7 @@ export default function Tabellenrechner() {
 
   /** Wirklich alles: Deutschland mit DFB-Pokal und Europapokal, danach alle anderen Länder samt Pokalen, eigene Ligen und eigene Pokale. */
   const playEverything = () => {
+    makePoint("Alles durchspielen");
     setData((d) => playWholeSeason(d, evDrift));
     setMd(() => ({ ...ZERO_MD, ...Object.fromEntries(Object.keys(md).map((k) => [k, 0])) }));
     setCupRound(0);
@@ -13381,6 +13527,7 @@ export default function Tabellenrechner() {
   /** Mehrere Saisons hintereinander (alles wie „Alles durchspielen“), Saison für Saison mit Fortschrittsanzeige; gespeichert wird einmal am Ende. */
   const playSeasons = (n) => {
     const drift = evDrift;
+    makePoint(`${n} Saisons durchspielen`);
     let cur = data;
     let i = 0;
     const startLen = (data.history || []).length;
@@ -13394,6 +13541,11 @@ export default function Tabellenrechner() {
           for (const behalten of [5, 3, 1, 0]) {
             final = { ...cur, history: compactBatchHistory(cur.history, neu, behalten) };
             if (JSON.stringify(final).length < 4000000) break;
+          }
+          // Reicht das nicht (sehr viele Saisons über mehrere Läufe), fallen die allerältesten Einträge weg.
+          let guard = 0;
+          while (JSON.stringify(final).length >= 4000000 && final.history.length > 500 && guard++ < 12) {
+            final = { ...final, history: final.history.slice(0, Math.floor(final.history.length * 0.85)) };
           }
         }
         setData(() => final);
@@ -13415,6 +13567,7 @@ export default function Tabellenrechner() {
 
   /** Alle Wettbewerbe zu Ende spielen, ins Archiv legen und die nächste Saison beginnen. */
   const playAll = () => {
+    makePoint("Saison durchspielen");
     const played = playAllCompetitions(data);
     const plan = autoPromotionPlan(played);
     setData(() => played);
@@ -13432,6 +13585,7 @@ export default function Tabellenrechner() {
    * Zurückgesetzt werden Ergebnisse, Spielplan, Pokal, Historie und die Saison.
    */
   const neuBeginnen = () => {
+    makePoint("Neu beginnen");
     setData((d) => {
       const active = {};
       ALL_LEAGUE_IDS.forEach((id) => {
@@ -13464,6 +13618,7 @@ export default function Tabellenrechner() {
     a.download = "tabellenrechner.json";
     a.click();
     URL.revokeObjectURL(url);
+    markBackup();
   };
 
   const kpush = (v) => setKstack((st) => [...st, v]);
@@ -13539,6 +13694,8 @@ export default function Tabellenrechner() {
             <div className="lr-top-r">
               <div className="lr-status">{status || "\u00a0"}</div>
               <span className="lr-build" id="build-info" title="Stand dieser Seite">Stand {BUILD_INFO}</span>
+              {savePoint && <button className="lr-btn lr-btn-sm" id="undo-open" onClick={() => setModal({ type: "undo" })}
+                title={`Stand vor „${savePoint.label}“ wiederherstellen`}>↩ Rückgängig: {savePoint.label}</button>}
               {section !== "nt" && <button className="lr-btn lr-btn-sm" id="sync-open" onClick={() => setModal({ type: "sync" })}
                 title="Alle Ligen außer den deutschen im Hintergrund auf den Spieltag der Bundesliga bringen">Ligen angleichen{data.syncOthers ? " ✓" : ""}</button>}
               {section !== "nt" && <button className="lr-btn lr-btn-sm" id="fc27-open" onClick={() => setModal({ type: "fc27" })}
@@ -13571,6 +13728,13 @@ export default function Tabellenrechner() {
             <SearchBox data={data} />
           </div>
 
+          {ready && data && !hintHidden && data.history.length + Object.keys(data.active.bl1.results || {}).length >= 20 && (lastBackup == null || daysSince(lastBackup) >= 7) && (
+            <div className="lr-backup-hint" id="backup-hint">
+              <span>{lastBackup == null ? "Dein Stand ist noch nie gesichert worden." : `Die letzte Sicherung ist ${daysSince(lastBackup)} Tage alt.`} Der Stand liegt nur in diesem Browser.</span>
+              <button className="lr-btn lr-btn-sm lr-btn-p" id="backup-hint-go" onClick={() => setModal({ type: "backup" })}>Jetzt sichern</button>
+              <button className="lr-btn lr-btn-sm" id="backup-hint-later" onClick={() => setHintHidden(true)}>Später</button>
+            </div>
+          )}
           <nav className="lr-tabs">
             {section === "cu" ? (
               <>
@@ -13594,6 +13758,8 @@ export default function Tabellenrechner() {
                   style={tab === "top" ? accentVars("#D98C5F") : undefined} onClick={() => setTab("top")}>Torjäger</button>
                 <button className="lr-tab" data-on={tab === "cal" ? "1" : "0"}
                   style={tab === "cal" ? accentVars("#7FB5A0") : undefined} onClick={() => setTab("cal")}>Kalender</button>
+                <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
+                  style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
                 <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
                   style={tab === "news" ? accentVars("#E0B13F") : undefined} onClick={() => setTab("news")}>Nachrichten</button>
                 <button className="lr-tab" data-on={tab === "clubs" ? "1" : "0"} id="tab-clubs"
@@ -13609,6 +13775,8 @@ export default function Tabellenrechner() {
                   style={tab === "tourn" ? accentVars("#E8B84A") : undefined} onClick={() => setTab("tourn")}>Turnier</button>
                 <button className="lr-tab" data-on={tab === "nations" ? "1" : "0"} id="tab-nations"
                   style={tab === "nations" ? accentVars("#5AA9E6") : undefined} onClick={() => setTab("nations")}>Nationen</button>
+                <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
+                  style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
                 <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
                   style={tab === "news" ? accentVars("#E0B13F") : undefined} onClick={() => setTab("news")}>Nachrichten</button>
                 <button className="lr-tab" data-on={tab === "hist" ? "1" : "0"}
@@ -13648,7 +13816,9 @@ export default function Tabellenrechner() {
               style={tab === "cal" ? accentVars("#7FB5A0") : undefined} onClick={() => setTab("cal")}>
               Kalender
             </button>
-            <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
+            <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
+                  style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
+                <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
               style={tab === "news" ? accentVars("#E0B13F") : undefined} onClick={() => setTab("news")}>
               Nachrichten
             </button>
@@ -13725,6 +13895,8 @@ export default function Tabellenrechner() {
               </select>
             </label>
             <button className="lr-btn lr-btn-sm" onClick={() => simulateMatchday("one")}>Spieltag simulieren</button>
+            <button className="lr-btn lr-btn-sm" id="mdreport-open" onClick={() => setModal({ type: "mdreport", leagueId: league.id, md: mdIdx })}
+              disabled={!currentMd.some((_, gi) => parsedResult(season.results, mdIdx, gi))} title="Spieltagsbericht: der ganze Spieltag in Worten">Spieltagsbericht</button>
             <button className="lr-btn lr-btn-sm" id="sim-five" onClick={() => simulateMatchday("five")}
               title="Die nächsten fünf Spieltage auf einmal simulieren (eingetragene Ergebnisse bleiben)">5 Spieltage</button>
             <button className="lr-btn lr-btn-sm" id="live-open" onClick={startLive}
@@ -13822,6 +13994,7 @@ export default function Tabellenrechner() {
       {tab === "cu-manage" && section === "cu" && <CustomTab data={data} setData={setData} logos={allLogos} setLogo={setLogo} />}
       {tab === "tourn" && section === "nt" && <TournamentTab data={data} setData={setData} />}
       {tab === "nations" && section === "nt" && <NationsTab data={data} setData={setData} />}
+      {tab === "home" && <HomeTab data={data} setData={setData} />}
       {tab === "news" && <NewsTab data={data} section={section} onNew={(d) => setEditor(d)} />}
       {tab === "clubs" && <ClubsTab data={data} section={section} />}
 
@@ -14122,8 +14295,22 @@ export default function Tabellenrechner() {
           }} />
       )}
 
+      {modal && modal.type === "undo" && savePoint && (
+        <Modal onClose={() => setModal(null)}>
+          <h2>Rückgängig: {savePoint.label}</h2>
+          <p>
+            Stellt den Stand von {new Date(savePoint.at).toLocaleString("de-DE")} wieder her, also den Zustand vor „{savePoint.label}“.
+            Alles, was seither passiert ist, geht verloren.
+          </p>
+          <div className="lr-modal-foot">
+            <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
+            <button className="lr-btn lr-btn-p" id="undo-go" onClick={restorePoint}>Stand wiederherstellen</button>
+          </div>
+        </Modal>
+      )}
+
       {modal && modal.type === "backup" && (
-        <BackupModal data={data} onClose={() => setModal(null)}
+        <BackupModal data={data} onSaved={markBackup} lastBackup={lastBackup} onClose={() => setModal(null)}
           onRestore={(d) => { setData(d); setMd(ZERO_MD); setModal(null); setStatus("Wiederhergestellt"); }} />
       )}
 
@@ -14435,6 +14622,26 @@ export default function Tabellenrechner() {
         </Modal>
       )}
 
+      {modal && modal.type === "mdreport" && (() => {
+        const rep = buildMatchdayReport(data, modal.leagueId, modal.md);
+        return (
+          <Modal onClose={() => setModal(null)}>
+            <div className="lr-k lr-k-report" id="mdreport">
+              <p className="lr-k-sub" style={{ margin: 0 }}>{LEAGUE_BY_ID[modal.leagueId].name} · {data.active[modal.leagueId].label}</p>
+              {rep ? (<>
+                <h3 id="mdreport-title">{rep.title}</h3>
+                {rep.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+                <small className="lr-hint">Automatisch geschrieben aus den Ergebnissen dieses Spieltags.</small>
+              </>) : <p className="lr-hint">Auf diesem Spieltag ist noch nichts gespielt.</p>}
+              <div className="lr-modal-foot">
+                <button className="lr-btn" onClick={() => setModal(null)}>Schließen</button>
+                {rep && <button className="lr-btn lr-btn-p" id="mdreport-publish" onClick={() => { setModal(null); setEditor({ title: rep.title, teaser: rep.teaser, body: rep.text, cat: "Spielbericht", team: "", section }); }}>Als Artikel veröffentlichen</button>}
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
+
       {modal && modal.type === "sync" && (
         <Modal onClose={() => setModal(null)}>
           <h2>Andere Ligen angleichen</h2>
@@ -14465,7 +14672,7 @@ export default function Tabellenrechner() {
           </p>
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
-            <button className="lr-btn lr-btn-p" id="fc27-go" onClick={() => { setData((d) => applyFc27(d)); setModal(null); }}>Stärken setzen</button>
+            <button className="lr-btn lr-btn-p" id="fc27-go" onClick={() => { makePoint("EA FC 27"); setData((d) => applyFc27(d)); setModal(null); }}>Stärken setzen</button>
           </div>
         </Modal>
       )}
@@ -14478,9 +14685,21 @@ export default function Tabellenrechner() {
             unterscheidet. Ergebnisse, Tabellen und Historie bleiben. Ohne diesen Knopf bleiben die Stärken auch nach
             dem Saisonwechsel unverändert.
           </p>
+          <p id="transfer-info">
+            <b>Transfers &amp; Entwicklung:</b> Jeder Spieler entwickelt sich um höchstens ±3, außerdem wechseln in jeder Liga mehrere
+            Spieler zu anderen Klubs (große Wechsel erscheinen als Nachricht). Die Stärken der Klubs ändern sich entsprechend.
+          </p>
+          {modal.transfers && <p className="lr-hint" id="transfer-result">{modal.transfers}</p>}
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
+            <button className="lr-btn" id="transfer-go" onClick={() => {
+              makePoint("Transfers & Entwicklung");
+              const res = transferWindow(data, COUNTRY[section].ids);
+              setData(res.data);
+              setModal({ type: "newstr", transfers: `${res.moves.length} Wechsel; ${res.grown} Spieler stärker, ${res.fell} schwächer.` });
+            }}>Transfers &amp; Entwicklung</button>
             <button className="lr-btn lr-btn-p" id="newstr-go" onClick={() => {
+              makePoint("Neue Stärken");
               setData((d) => driftLeagues(d, COUNTRY[section].ids, section === "de"));
               setModal(null);
             }}>Neue Stärken bestimmen</button>
@@ -14498,7 +14717,8 @@ export default function Tabellenrechner() {
           </p>
           <div className="lr-modal-foot">
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
-            <button className="lr-btn lr-btn-p" onClick={() => {
+            <button className="lr-btn lr-btn-p" id="reset-go" onClick={() => {
+              makePoint("Alles zurücksetzen");
               setData(freshData());
               setMd(ZERO_MD);
               setCupRound(0);
@@ -15547,7 +15767,7 @@ function EuropaTab({ data, setData, drawShare, surprise, selId, setSelId, ph, se
 }
 
 /** Stand als Text sichern oder aus einer Sicherung wiederherstellen (funktioniert auch ohne Dateidownload). */
-function BackupModal({ data, onClose, onRestore }) {
+function BackupModal({ data, onClose, onRestore, onSaved, lastBackup }) {
   const text = useMemo(() => JSON.stringify(data), [data]);
   const [paste, setPaste] = useState("");
   const [msg, setMsg] = useState("");
@@ -15559,6 +15779,30 @@ function BackupModal({ data, onClose, onRestore }) {
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) { /* weiter */ }
     if (!ok) { try { ok = document.execCommand("copy"); } catch (e) { ok = false; } }
     setMsg(ok ? "In die Zwischenablage kopiert. Füge den Text in eine Notiz oder Datei ein." : "Der Text ist markiert: mit Strg+C (Mac: Cmd+C) kopieren.");
+    if (ok && onSaved) onSaved();
+  };
+  const alsDatei = () => {
+    try {
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tabellenrechner-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg("Sicherung als Datei gespeichert (Downloads-Ordner). Hebe sie an einem sicheren Ort auf.");
+      if (onSaved) onSaved();
+    } catch (e) {
+      setMsg("Der Download geht hier nicht – bitte „Alles markieren und kopieren“ benutzen.");
+    }
+  };
+  const dateiLesen = (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { setPaste(String(r.result || "")); setMsg(`Datei „${f.name}“ gelesen. Mit „Wiederherstellen“ ersetzt sie den aktuellen Stand.`); };
+    r.onerror = () => setMsg("Die Datei konnte nicht gelesen werden.");
+    r.readAsText(f);
   };
   const wiederherstellen = () => {
     try {
@@ -15579,10 +15823,13 @@ function BackupModal({ data, onClose, onRestore }) {
       <textarea ref={ref} readOnly value={text} aria-label="Sicherung"
         style={{ width: "100%", height: 90, boxSizing: "border-box", fontSize: 11, background: "var(--panel)", color: "var(--chalk)", border: "1px solid var(--line)", borderRadius: 4 }} />
       <div className="lr-modal-foot" style={{ justifyContent: "flex-start", marginTop: 8 }}>
-        <button className="lr-btn lr-btn-p" id="backup-copy" onClick={kopieren}>Alles markieren und kopieren</button>
+        <button className="lr-btn lr-btn-p" id="backup-file" onClick={alsDatei}>Als Datei speichern</button>
+        <button className="lr-btn" id="backup-copy" onClick={kopieren}>Alles markieren und kopieren</button>
       </div>
+      <p className="lr-hint" style={{ margin: "6px 0 0" }}>{lastBackup ? `Letzte Sicherung: ${new Date(lastBackup).toLocaleString("de-DE")}.` : "Noch keine Sicherung gemacht."}</p>
       <h3 style={{ marginTop: 18, fontSize: 14 }}>Wiederherstellen</h3>
-      <p style={{ marginTop: 4 }}>Füge hier eine zuvor kopierte Sicherung ein. Der aktuelle Stand wird dabei ersetzt.</p>
+      <p style={{ marginTop: 4 }}>Wähle eine gespeicherte Sicherungsdatei oder füge den kopierten Text ein. Der aktuelle Stand wird dabei ersetzt.</p>
+      <input type="file" id="backup-filein" accept=".json,.txt,application/json,text/plain" onChange={dateiLesen} style={{ marginBottom: 8, fontSize: 12 }} />
       <textarea value={paste} onChange={(e) => setPaste(e.target.value)} aria-label="Sicherung einfügen" id="backup-paste"
         style={{ width: "100%", height: 70, boxSizing: "border-box", fontSize: 11, background: "var(--panel)", color: "var(--chalk)", border: "1px solid var(--line)", borderRadius: 4 }} />
       {msg && <p style={{ margin: "8px 0 0", fontSize: 12 }}>{msg}</p>}
@@ -18323,6 +18570,91 @@ function searchAll(data, query) {
   return { clubs: clubs.slice(0, 12), players };
 }
 
+/* ---------------- Ausfälle: Sperren und Verletzungen ---------------- */
+
+/**
+ * Gesperrt (5. Gelbe Karte → 1 Spiel, Gelb-Rot → 1 Spiel, Rot → 2 Spiele) oder verletzt (ca. 7 % je Mannschaft und Spiel, 1 bis 30 Spieltage).
+ * Alles ergibt sich aus Spielschlüssel + Ergebnis (wie `drawCards`), nichts wird gespeichert; `av` führt den Stand einer Liga-Saison fortlaufend nach.
+ */
+function newAvail() { return { yel: {}, out: {} }; }
+const availAdd = (av, name, r) => { (av.out[name] = av.out[name] || []).push(r); };
+function availWhy(av, name, md) {
+  const l = av.out[name];
+  if (!l) return null;
+  for (let i = 0; i < l.length; i++) if (l[i].from <= md && md <= l[i].to) return l[i];
+  return null;
+}
+function drawInjuries(sqH, sqA, key, hg, ag, out) {
+  let hash = 2166136261;
+  const str = `${key}|${hg}:${ag}|verletzt`;
+  for (let i = 0; i < str.length; i++) { hash ^= str.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  const rnd = mulberry32(hash >>> 0);
+  const res = [];
+  [["h", sqH], ["a", sqA]].forEach(([t, sq]) => {
+    const r = rnd();
+    const r2 = rnd();
+    const r3 = rnd();
+    if (r >= 0.07 || !sq || !sq.p) return;
+    const fehlt = out && out[t];
+    const spieler = sq.p.filter((pl) => !pl.b && !(fehlt && fehlt.has(pl.n)));
+    if (!spieler.length) return;
+    const dur = r2 < 0.35 ? 1 : r2 < 0.55 ? 2 : r2 < 0.75 ? 3 + Math.floor(r3 * 2) : r2 < 0.9 ? 5 + Math.floor(r3 * 4) : r2 < 0.97 ? 10 + Math.floor(r3 * 7) : 20 + Math.floor(r3 * 11);
+    res.push({ t, p: spieler[Math.floor(rnd() * spieler.length)].n, dur });
+  });
+  return res;
+}
+/** Wer fehlt in diesem Spiel (Namen)? */
+function availOutSet(av, squad, md) {
+  const set = new Set();
+  if (squad && squad.p) squad.p.forEach((pl) => { if (availWhy(av, pl.n, md)) set.add(pl.n); });
+  return set;
+}
+/** Abschlag auf die Teamstärke für fehlende Stammspieler (je Spieler ca. 10 % seiner Stärke über 50, höchstens 10). */
+function availPenalty(av, squad, md) {
+  let pen = 0;
+  startersOf(squad).forEach((pl) => { if (availWhy(av, pl.n, md)) pen += Math.max(0, (Number(pl.s) || 0) - 50) * 0.1; });
+  return Math.min(10, pen);
+}
+/** Ein gespieltes Spiel in den Stand eintragen: Karten → Sperren, Verletzungen. */
+function availRecord(av, s, leagueId, md, gi, h, a, hg, ag) {
+  const key = matchKey(leagueId, s.label, md, gi);
+  const out = { h: availOutSet(av, s.squads[h], md), a: availOutSet(av, s.squads[a], md) };
+  drawCards(s.squads[h], s.squads[a], key, hg, ag, out).forEach((c) => {
+    if (c.k === "gelb") {
+      av.yel[c.p] = (av.yel[c.p] || 0) + 1;
+      if (av.yel[c.p] % 5 === 0) availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelb" });
+    } else if (c.k === "gelbrot") availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelbrot" });
+    else availAdd(av, c.p, { from: md + 1, to: md + 2, why: "rot" });
+  });
+  drawInjuries(s.squads[h], s.squads[a], key, hg, ag, out).forEach((x) => availAdd(av, x.p, { from: md + 1, to: md + x.dur, why: "verl" }));
+}
+/** Stand vor Spieltag `md` (0-basiert) aus den vorhandenen Ergebnissen der Liga-Saison. */
+function availBefore(s, leagueId, md, fx) {
+  const av = newAvail();
+  const f = fx || makeFixtures(s.teams.length, s.seed);
+  for (let m = 0; m < md && m < f.length; m++) {
+    f[m].forEach(([h, a], gi) => { const r = parsedResult(s.results, m, gi); if (r) availRecord(av, s, leagueId, m, gi, h, a, r[0], r[1]); });
+  }
+  return av;
+}
+/** Wer fehlt vor Spieltag `md`? [{n, why, to, pos}] mit Grund „gesperrt“/„verletzt“. */
+function absencesOf(s, leagueId, idx, md) {
+  const av = availBefore(s, leagueId, md);
+  const sq = s.squads[idx];
+  return (sq && sq.p ? sq.p : []).map((pl) => ({ pl, r: availWhy(av, pl.n, md) })).filter((x) => x.r)
+    .map((x) => ({ n: x.pl.n, pos: x.pl.p, str: x.pl.s, to: x.r.to, from: x.r.from, why: x.r.why === "verl" ? "verletzt" : "gesperrt" }));
+}
+/** Ein Ligaspiel auswürfeln (mit Ausfällen) und `av` nachführen. */
+function simLeagueGame(s, leagueId, av, md, gi, h, a, drawShare, surprise) {
+  const penH = av ? availPenalty(av, s.squads[h], md) : 0;
+  const penA = av ? availPenalty(av, s.squads[a], md) : 0;
+  const [hg, ag] = simulateMatch(s.strengths[h] - penH, s.strengths[a] - penA, false, drawShare, surprise, formationTilt(s.squads[h].f), formationTilt(s.squads[a].f));
+  const out = av ? { h: availOutSet(av, s.squads[h], md), a: availOutSet(av, s.squads[a], md) } : null;
+  const sc = makeGoals(s.squads[h], s.squads[a], hg, ag, out);
+  if (av) availRecord(av, s, leagueId, md, gi, h, a, hg, ag);
+  return { hg, ag, sc };
+}
+
 /**
  * Spielbericht automatisch schreiben: Spielverlauf mit Torschützen und Minuten, Halbzeitstand, Karten, Tabellenlage, Stadion/Zuschauer/Schiedsrichter.
  * Alles hängt nur von den Daten und dem Spielschlüssel ab (gleiche Formulierungen bei jedem Öffnen). Liefert `{title, paragraphs, teaser, text}` oder `null`, wenn das Spiel noch nicht gespielt ist.
@@ -18349,23 +18681,31 @@ function buildMatchReport(data, leagueId, md, gi) {
   const info = (data.matchInfo || {})[key] || {};
   const ordinal = (m) => `${m}. Minute`;
 
-  // Tore: vorhandene Torschützen übernehmen, fehlende mit festem Zufall ergänzen
+  // Ausfälle vor diesem Spieltag (Sperren, Verletzungen)
+  const avB = availBefore(s, leagueId, md, fx);
+  const fehl = { h: availOutSet(avB, s.squads[h], md), a: availOutSet(avB, s.squads[a], md) };
+  // Tore: vorhandene Torschützen übernehmen, fehlende mit festem Zufall ergänzen (ohne Gesperrte und Verletzte)
   const goals = [];
   [["h", hg, s.squads[h]], ["a", ag, s.squads[a]]].forEach(([t, n, sq]) => {
     const named = (Array.isArray(raw.sc) ? raw.sc : []).filter((g) => g.t === t && g.p).slice(0, n)
       .map((g) => ({ t, p: g.p, m: g.m > 0 ? g.m : 1 + Math.floor(rnd() * 90) }));
-    makeScorers(sq, n - named.length, rnd).forEach((x) => named.push({ t, p: x.n, m: x.m }));
+    const frei = fehl[t].size && sq && sq.p ? { ...sq, p: sq.p.filter((pl) => !fehl[t].has(pl.n)) } : sq;
+    makeScorers(frei, n - named.length, rnd).forEach((x) => named.push({ t, p: x.n, m: x.m }));
     named.forEach((g) => goals.push(g));
   });
   goals.sort((x, y) => x.m - y.m);
   const cards = [
-    ...drawCards(s.squads[h], s.squads[a], key, hg, ag),
+    ...drawCards(s.squads[h], s.squads[a], key, hg, ag, fehl),
     ...(Array.isArray(info.events) ? info.events.map((e) => ({ k: e.k, t: e.t, p: e.p, m: Number(e.m) || 0 })) : []),
   ].sort((x, y) => x.m - y.m);
 
-  const rows = computeTable(s.teams, fx, s.results);
+  // Tabelle zum Zeitpunkt des Spiels: nur Ergebnisse bis einschließlich dieses Spieltags (und davor, für die Veränderung)
+  const upTo = (n) => Object.fromEntries(Object.entries(s.results).filter(([k]) => Number(k.split(":")[0]) <= n));
+  const rows = computeTable(s.teams, fx, upTo(md));
+  const rowsBefore = md > 0 ? computeTable(s.teams, fx, upTo(md - 1)) : null;
   const rowH = rows.find((r) => r.idx === h);
   const rowA = rows.find((r) => r.idx === a);
+  const posBefore = (i) => { const r = rowsBefore && rowsBefore.find((x) => x.idx === i); return r && r.sp > 0 ? r.pos : null; };
   const strH = Number(s.strengths[h]) || 0;
   const strA = Number(s.strengths[a]) || 0;
   const gap = strH - strA;
@@ -18444,13 +18784,31 @@ function buildMatchReport(data, leagueId, md, gi) {
     paragraphs.push(`${parts.join(". ")}.`);
   }
 
+  // 3b. Ausfälle
+  const fehlText = (t, name, sq) => {
+    const list = (sq && sq.p ? sq.p : []).filter((pl) => !pl.b && fehl[t].has(pl.n)).sort((x, y) => (Number(y.s) || 0) - (Number(x.s) || 0)).slice(0, 3);
+    if (!list.length) return "";
+    const grund = (pl) => { const r = availWhy(avB, pl.n, md); return r && r.why === "verl" ? "verletzt" : "gesperrt"; };
+    const names = list.map((pl) => `${pl.n} (${grund(pl)})`);
+    return `Bei ${name} fehlten ${names.length > 1 ? `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}` : names[0]}.`;
+  };
+  const ft = [fehlText("h", home, s.squads[h]), fehlText("a", away, s.squads[a])].filter(Boolean).join(" ");
+  if (ft) paragraphs.push(ft);
+
   // 4. Tabelle
   if (rowH && rowA) {
-    const pl = (r) => `Platz ${r.pos} mit ${r.pkt} ${r.pkt === 1 ? "Punkt" : "Punkten"}`;
+    const pl = (r, i) => `Platz ${r.pos} mit ${r.pkt} ${r.pkt === 1 ? "Punkt" : "Punkten"}${posBefore(i) && posBefore(i) !== r.pos ? ` (zuvor Platz ${posBefore(i)})` : ""}`;
     const sp = (r) => `${r.sp} ${r.sp === 1 ? "Spiel" : "Spielen"}`;
-    paragraphs.push(rowH.sp === rowA.sp
-      ? `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH)}, ${away} auf ${pl(rowA)}.`
-      : `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH)}, ${away} nach ${sp(rowA)} auf ${pl(rowA)}.`);
+    let tab = rowH.sp === rowA.sp
+      ? `Nach dem ${md + 1}. Spieltag steht ${home} in der Tabelle auf ${pl(rowH, h)}, ${away} auf ${pl(rowA, a)}.`
+      : `In der Tabelle steht ${home} nach ${sp(rowH)} auf ${pl(rowH, h)}, ${away} nach ${sp(rowA)} auf ${pl(rowA, a)}.`;
+    const lead = [[rowH, h, home], [rowA, a, away]].find(([r, i]) => r.pos === 1 && posBefore(i) && posBefore(i) !== 1);
+    if (lead) tab += ` ${lead[2]} übernimmt damit die Tabellenführung.`;
+    else {
+      const up = [[rowH, h, home], [rowA, a, away]].filter(([r, i]) => posBefore(i) && posBefore(i) - r.pos >= 3);
+      if (up.length) tab += ` ${up[0][2]} klettert um ${posBefore(up[0][1]) - up[0][0].pos} Plätze.`;
+    }
+    paragraphs.push(tab);
   }
 
   // 5. Rahmen
@@ -18463,6 +18821,116 @@ function buildMatchReport(data, leagueId, md, gi) {
 
   const title = resultHeadline({ h: home, a: away, hg, ag });
   return { title, paragraphs, teaser: paragraphs[0], text: paragraphs.join("\n\n"), home, away, hg, ag };
+}
+
+/**
+ * Spieltagsbericht: der ganze Spieltag einer Liga in Worten (Tore, höchster Sieg, Überraschungen, Torjäger, Tabellenspitze und -ende nach dem Spieltag).
+ * Liefert `{title, paragraphs, teaser, text, md, leagueName}` oder `null`, wenn auf diesem Spieltag noch nichts gespielt ist.
+ */
+function buildMatchdayReport(data, leagueId, md) {
+  const s = data.active && data.active[leagueId];
+  if (!s) return null;
+  const fx = makeFixtures(s.teams.length, s.seed);
+  if (!fx[md]) return null;
+  const lg = LEAGUE_BY_ID[leagueId] ? LEAGUE_BY_ID[leagueId].name : leagueId;
+  const games = [];
+  fx[md].forEach(([h, a], gi) => {
+    const r = parsedResult(s.results, md, gi);
+    if (r) games.push({ h, a, gi, hg: r[0], ag: r[1], raw: s.results[`${md}:${gi}`] });
+  });
+  if (!games.length) return null;
+  const all = fx[md].length;
+  const name = (i) => s.teams[i];
+  const goals = games.reduce((n, g) => n + g.hg + g.ag, 0);
+  const hw = games.filter((g) => g.hg > g.ag).length;
+  const dr = games.filter((g) => g.hg === g.ag).length;
+  const aw = games.length - hw - dr;
+  let hash = 2166136261;
+  const seedStr = `${leagueId}|${s.label}|${md}|spieltag`;
+  for (let i = 0; i < seedStr.length; i++) { hash ^= seedStr.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  const rnd = mulberry32(hash >>> 0);
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+  const part = games.length < all ? ` (bisher ${games.length} von ${all} Spielen)` : "";
+  const dates = seasonDates(s, fx.length);
+  const paragraphs = [];
+
+  let intro = `Am ${md + 1}. Spieltag der ${lg}${dates[md] ? ` (${fmtLong(dates[md])})` : ""}${part} fielen ${goals} ${goals === 1 ? "Tor" : "Tore"} in ${games.length} ${games.length === 1 ? "Spiel" : "Spielen"}`;
+  intro += ` – ${(goals / games.length).toFixed(1).replace(".", ",")} im Schnitt. `;
+  intro += `${hw} Heimsiege, ${dr} ${dr === 1 ? "Unentschieden" : "Unentschieden"} und ${aw} ${aw === 1 ? "Auswärtssieg" : "Auswärtssiege"}.`;
+  if (goals / games.length >= 3.5) intro += pick([" Ein Torfestival.", " Die Offensiven hatten das Sagen."]);
+  else if (goals / games.length <= 1.8) intro += pick([" Ein torarmer Spieltag.", " Die Defensiven dominierten."]);
+  paragraphs.push(intro);
+
+  // Highlights
+  const hl = [];
+  const big = [...games].sort((x, y) => Math.abs(y.hg - y.ag) - Math.abs(x.hg - x.ag) || (y.hg + y.ag) - (x.hg + x.ag))[0];
+  if (Math.abs(big.hg - big.ag) >= 2) {
+    const w = big.hg > big.ag ? big.h : big.a;
+    const l = big.hg > big.ag ? big.a : big.h;
+    hl.push(`Den höchsten Sieg feierte ${name(w)} mit ${Math.max(big.hg, big.ag)}:${Math.min(big.hg, big.ag)} gegen ${name(l)}.`);
+  }
+  const most = [...games].sort((x, y) => (y.hg + y.ag) - (x.hg + x.ag))[0];
+  if (most.hg + most.ag >= 5 && most !== big) hl.push(`Das torreichste Spiel war ${name(most.h)} gegen ${name(most.a)} (${most.hg}:${most.ag}).`);
+  const sens = games.filter((g) => sensation(g.hg, g.ag, s.strengths[g.h], s.strengths[g.a]));
+  sens.slice(0, 2).forEach((g) => {
+    const w = g.hg > g.ag ? g.h : g.a;
+    const l = g.hg > g.ag ? g.a : g.h;
+    hl.push(`Eine Überraschung gelang ${name(w)}: ${Math.max(g.hg, g.ag)}:${Math.min(g.hg, g.ag)} ${w === g.h ? "zu Hause gegen" : "bei"} ${name(l)}.`);
+  });
+  const scoreless = games.filter((g) => g.hg === 0 && g.ag === 0);
+  if (scoreless.length) hl.push(`Torlos blieb ${scoreless.length === 1 ? `${name(scoreless[0].h)} gegen ${name(scoreless[0].a)}` : `es in ${scoreless.length} Spielen`}.`);
+  if (hl.length) paragraphs.push(hl.join(" "));
+
+  // Torschützen des Spieltags
+  const byPlayer = {};
+  games.forEach((g) => (Array.isArray(g.raw.sc) ? g.raw.sc : []).forEach((x) => { if (x.p) { const k = `${x.p}|${x.t === "h" ? name(g.h) : name(g.a)}`; byPlayer[k] = (byPlayer[k] || 0) + 1; } }));
+  const multi = Object.entries(byPlayer).filter(([, n]) => n >= 2).sort((x, y) => y[1] - x[1]);
+  if (multi.length) {
+    const und = (arr) => (arr.length > 1 ? `${arr.slice(0, -1).join(", ")} und ${arr[arr.length - 1]}` : arr[0]);
+    const label = (n) => (n === 2 ? "Einen Doppelpack" : n === 3 ? "Einen Hattrick" : `${n} Tore`);
+    const groups = [];
+    [...new Set(multi.map(([, n]) => n))].forEach((n) => {
+      const who = multi.filter(([, c]) => c === n).slice(0, 4).map(([k]) => { const [p, t] = k.split("|"); return `${p} (${t})`; });
+      groups.push(`${label(n)} ${who.length > 1 ? "erzielten" : "erzielte"} ${und(who)}.`);
+    });
+    paragraphs.push(groups.join(" "));
+  }
+
+  // Tabelle nach dem Spieltag
+  const upTo = (n) => Object.fromEntries(Object.entries(s.results).filter(([k]) => Number(k.split(":")[0]) <= n));
+  const rows = computeTable(s.teams, fx, upTo(md));
+  const before = md > 0 ? computeTable(s.teams, fx, upTo(md - 1)) : null;
+  const lead = rows[0];
+  const leadBefore = before && before[0] && before[0].sp > 0 ? before[0] : null;
+  const n = rows.length;
+  let tab = lead.sp > 0
+    ? (leadBefore && leadBefore.idx !== lead.idx
+      ? `${name(lead.idx)} übernimmt mit ${lead.pkt} Punkten die Tabellenspitze von ${name(leadBefore.idx)}.`
+      : `${name(lead.idx)} ${md === 0 ? "führt die Tabelle an" : "bleibt Tabellenführer"} (${lead.pkt} Punkte).`)
+    : "";
+  if (rows[1] && rows[1].sp > 0 && lead.pkt - rows[1].pkt <= 2 && md > 0) tab += ` ${name(rows[1].idx)} liegt nur ${lead.pkt - rows[1].pkt === 0 ? "gleichauf" : `${lead.pkt - rows[1].pkt} ${lead.pkt - rows[1].pkt === 1 ? "Punkt" : "Punkte"} dahinter`}.`;
+  const last = rows[n - 1];
+  if (md >= 2 && last.sp > 0) tab += ` Am Tabellenende steht ${name(last.idx)} (${last.pkt} ${last.pkt === 1 ? "Punkt" : "Punkte"}).`;
+  if (tab.trim()) paragraphs.push(tab.trim());
+
+  const title = `${md + 1}. Spieltag ${lg}: ${goals} ${goals === 1 ? "Tor" : "Tore"}${lead.sp > 0 ? `, ${name(lead.idx)} vorn` : ""}`;
+  return { title, paragraphs, teaser: paragraphs[0], text: paragraphs.join("\n\n"), md, leagueName: lg, leagueId };
+}
+
+/** Rückblick auf den zuletzt gespielten Spieltag jeder Liga eines Abschnitts. */
+function sectionReviews(data, sec) {
+  const out = [];
+  COUNTRY[sec].ids.forEach((id) => {
+    const s = data.active[id];
+    if (!s) return;
+    const fx = makeFixtures(s.teams.length, s.seed);
+    let last = -1;
+    fx.forEach((round, mi) => { if (round.some((_, gi) => parsedResult(s.results, mi, gi))) last = mi; });
+    if (last < 0) return;
+    const rep = buildMatchdayReport(data, id, last);
+    if (rep) out.push(rep);
+  });
+  return out;
 }
 
 /** Meldungen, die sich automatisch aus den Ergebnissen ergeben (letzter gespielter Spieltag je Liga). */
@@ -18591,6 +19059,9 @@ function ClubModal({ data, setData, name, onClose }) {
   playersOf(squad).forEach((p) => { (byPos[p.p] = byPos[p.p] || []).push(p); });
   const next = view ? view.games.find((g) => !g.res) : null;
   const lastPlayed = view ? [...view.games].reverse().find((g) => g.res) : null;
+  const absNow = useMemo(() => (club ? absencesOf(club.s, club.id, club.i, next ? next.md : (lastPlayed ? lastPlayed.md + 1 : 0)) : []), [club && club.s, next && next.md]);
+  const absMap = Object.fromEntries(absNow.map((x) => [x.n, x]));
+  const absLabel = (x) => `${x.why === "verletzt" ? "🩹 verletzt" : "🟥 gesperrt"}${x.to > x.from ? ` bis ${x.to + 1}. Spieltag` : ""}`;
 
   const saveInfo = () => {
     setData((d) => ({ ...d, clubInfo: { ...(d.clubInfo || {}), [name]: { ...info } } }));
@@ -18661,6 +19132,11 @@ function ClubModal({ data, setData, name, onClose }) {
                 ))}
               </div>
             )}
+            {absNow.length > 0 && (
+              <div className="lr-k-card" id="club-absent"><small>Fehlen im nächsten Spiel</small>
+                {absNow.map((x) => <div className="lr-k-row" key={x.n}><span><PlayerLink name={x.n} /> <em>{POS_NAMES[x.pos] || x.pos}</em></span><b>{absLabel(x)}</b></div>)}
+              </div>
+            )}
             {(info.trainer || info.stadium) && (
               <p className="lr-hint" style={{ marginTop: 10 }}>{info.trainer ? `Trainer: ${info.trainer}. ` : ""}{info.stadium ? `Stadion: ${info.stadium}.` : ""}</p>
             )}
@@ -18686,7 +19162,7 @@ function ClubModal({ data, setData, name, onClose }) {
               <div key={pos} className="lr-k-card"><small>{POS_NAMES[pos]}</small>
                 {byPos[pos].map((p) => (
                   <div className="lr-k-row" key={p.n}>
-                    <span><PlayerLink name={p.n} />{!p.b ? "" : <em> Bank</em>}</span>
+                    <span><PlayerLink name={p.n} />{!p.b ? "" : <em> Bank</em>}{absMap[p.n] ? <em className="lr-abs" data-abs={absMap[p.n].why}> {absLabel(absMap[p.n])}</em> : null}</span>
                     <span><span className="lr-k-g">{goalsOf(p.n) ? `${goalsOf(p.n)} Tore` : ""}</span> <b>{p.s}</b></span>
                   </div>
                 ))}
@@ -18856,7 +19332,7 @@ function MatchModal({ data, setData, at, onClose }) {
   const timeline = [
     ...goals.map((g) => ({ kind: "tor", t: g.t, p: g.p, m: g.m || 0 })),
     ...events.map((e, i) => ({ kind: e.k, t: e.t, p: e.p, m: Number(e.m) || 0, i })),
-    ...(res ? drawCards(sqH, sqA, key, res[0], res[1]).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
+    ...(res ? drawCards(sqH, sqA, key, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
   ].sort((x, y) => x.m - y.m);
   let sh = 0;
   let sa = 0;
@@ -19157,6 +19633,8 @@ function NewsTab({ data, section, onNew }) {
     .filter((a) => (!a.section || a.section === section) && (cat === "Alle" || a.cat === cat))
     .sort((x, y) => (Number(y.pinned) - Number(x.pinned)) || (y.date > x.date ? 1 : y.date < x.date ? -1 : 0));
   const results = useMemo(() => autoNews(data, section), [data, section]);
+  const reviews = useMemo(() => sectionReviews(data, section), [data, section]);
+  const [openRev, setOpenRev] = useState(null);
   const top = COUNTRY[section].top;
   const topSeason = data.active[top];
   const topRows = useMemo(() => (topSeason ? computeTable(topSeason.teams, makeFixtures(topSeason.teams.length, topSeason.seed), topSeason.results).slice(0, 5) : []), [topSeason]);
@@ -19182,6 +19660,16 @@ function NewsTab({ data, section, onNew }) {
             {["Alle", ...NEWS_CATS].map((c) => <button key={c} className="lr-k-chip" data-on={cat === c ? "1" : "0"} onClick={() => setCat(c)}>{c}</button>)}
           </div>
           {!list.length && <p className="lr-empty">Noch keine Artikel. Mit „Neuer Artikel“ schreibst du den ersten – oder veröffentliche einen Spielbericht direkt aus einem Spiel.</p>}
+          {reviews.length > 0 && cat === "Alle" && (
+            <div className="lr-k-card" id="news-reviews"><small>Spieltag-Rückblick</small>
+              {reviews.map((r) => (
+                <article key={r.leagueId} className="lr-k-art lr-k-rev" data-open={openRev === r.leagueId ? "1" : "0"} onClick={() => setOpenRev(openRev === r.leagueId ? null : r.leagueId)} role="button" tabIndex={0}>
+                  <small>{r.leagueName} · {r.md + 1}. Spieltag</small><b>{r.title}</b>
+                  {openRev === r.leagueId ? r.paragraphs.map((p, i) => <span key={i} className="lr-k-teaser" style={{ fontSize: 14, color: "var(--chalk)" }}>{p}</span>) : <span className="lr-k-teaser">{r.teaser}</span>}
+                </article>
+              ))}
+            </div>
+          )}
           {results.length > 0 && cat === "Alle" && (
             <div className="lr-k-card" id="news-auto"><small>Aus den Ergebnissen</small>
               {[...results].sort((x, y) => Number(y.sens) - Number(x.sens) || Math.abs(y.hg - y.ag) - Math.abs(x.hg - x.ag)).slice(0, 6).map((r) => (
@@ -20441,8 +20929,270 @@ function Kalender({ data, onJump, section }) {
 /*  Historie                                                          */
 /* ================================================================== */
 
+/* ---------------- Mein Verein ---------------- */
+
+/** Startseite „Mein Verein“: für jeden Favoriten Tabellenlage, nächstes und letztes Spiel mit Berichtsanfang, Umfeld in der Tabelle, Torschützen und Titel. */
+function HomeTab({ data, setData }) {
+  const { openClub, openMatch, favorites } = useContext(ClubCtx);
+  const [q, setQ] = useState("");
+  const favs = favorites.map((name) => ({ name, c: findClub(data, name) })).filter((x) => x.c);
+  const found = useMemo(() => (q.trim().length >= 2 ? searchAll(data, q).clubs.filter((c) => favorites.indexOf(c.name) < 0).slice(0, 8) : []), [data, q, favorites]);
+  const toggle = (name) => setData((d) => ({ ...d, favorites: d.favorites.indexOf(name) >= 0 ? d.favorites.filter((x) => x !== name) : [...d.favorites, name] }));
+  return (
+    <div className="lr-wrap" id="home-tab">
+      <div className="lr-k-newshead">
+        <h2 className="lr-sec-h" style={{ margin: 0 }}>Mein Verein</h2>
+        <div className="lr-spacer" />
+        <input className="lr-team-in" id="home-q" style={{ maxWidth: 260 }} placeholder="Verein hinzufügen" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Verein suchen" />
+      </div>
+      {found.length > 0 && (
+        <div className="lr-k-card" id="home-found">
+          {found.map((c) => (
+            <button key={c.name} className="lr-k-art" onClick={() => { toggle(c.name); setQ(""); }}><b><Logo name={c.name} />{c.name}</b><small>{c.lg} · ☆ zu „Mein Verein“ hinzufügen</small></button>
+          ))}
+        </div>
+      )}
+      {!favs.length && <p className="lr-empty" id="home-empty">Noch kein Lieblingsverein. Suche oben einen Verein und füge ihn hinzu – oder tippe auf einer Vereinsseite auf „☆ Favorit“. Hier siehst du dann Tabellenplatz, nächstes und letztes Spiel, Berichte, Torschützen und Titel auf einen Blick.</p>}
+      {favs.map(({ name, c }) => {
+        const { s, i } = c;
+        const fx = makeFixtures(s.teams.length, s.seed);
+        const rows = computeTable(s.teams, fx, s.results);
+        const row = rows.find((r) => r.idx === i);
+        const games = clubGames(s, i);
+        const next = games.find((g) => !g.res);
+        const last = [...games].reverse().find((g) => g.res);
+        const rep = last ? buildMatchReport(data, c.id, last.md, last.gi) : null;
+        const around = rows.slice(Math.max(0, Math.min(row.pos - 3, rows.length - 5)), Math.max(0, Math.min(row.pos - 3, rows.length - 5)) + 5);
+        const scorers = scorerList(seasonGames(s, fx), squadIndex([s])).filter((x) => x.verein === name).slice(0, 3);
+        const titles = clubTitles(data.history, name);
+        return (
+          <section key={name} className="lr-k-card lr-home-card" data-club={name} style={accentVars(c.lg.accent)}>
+            <div className="lr-home-head">
+              <button className="lr-home-name" onClick={() => openClub(name)}><Logo name={name} /><b>{name}</b></button>
+              <span className="lr-hint">{c.lg.name} · {s.label}</span>
+              <div className="lr-spacer" />
+              <button className="lr-btn lr-btn-sm" aria-label={`${name} entfernen`} title="Aus „Mein Verein“ entfernen" onClick={() => toggle(name)}>★ entfernen</button>
+            </div>
+            <div className="lr-k-stats">
+              <div><b>{row.pos}.</b><span>Platz</span></div>
+              <div><b>{row.pkt}</b><span>Punkte</span></div>
+              <div><b>{row.sp}</b><span>Spiele</span></div>
+              <div><b>{row.s}-{row.u}-{row.n}</b><span>S-U-N</span></div>
+              <div><b>{row.t}:{row.gt}</b><span>Tore</span></div>
+              <div><b>{s.strengths[i]}</b><span>Stärke</span></div>
+            </div>
+            <div style={{ margin: "8px 0" }}><Form form={row.form} /></div>
+            {(() => {
+              const ab = absencesOf(s, c.id, i, next ? next.md : (last ? last.md + 1 : 0));
+              return ab.length ? <p className="lr-hint" id="home-absent" style={{ margin: "0 0 8px" }}>Fehlen im nächsten Spiel: {ab.map((x) => `${x.n} (${x.why === "verletzt" ? "verletzt" : "gesperrt"})`).join(", ")}</p> : null;
+            })()}
+            <div className="lr-home-grid">
+              <div>
+                <small className="lr-hint">Nächstes Spiel</small>
+                {next ? (
+                  <button className="lr-k-match" id="home-next" onClick={() => openMatch({ leagueId: c.id, md: next.md, gi: next.gi })}>
+                    <span>{next.home ? name : s.teams[next.opp]}</span><b>–:–</b><span>{next.home ? s.teams[next.opp] : name}</span>
+                  </button>
+                ) : <p className="lr-hint">Keine offenen Spiele mehr.</p>}
+                {next && <small className="lr-hint">{next.md + 1}. Spieltag{next.date ? ` · ${fmtLong(next.date)}` : ""}</small>}
+                <div style={{ height: 10 }} />
+                <small className="lr-hint">Letztes Spiel</small>
+                {last ? (
+                  <>
+                    <button className="lr-k-match" id="home-last" onClick={() => openMatch({ leagueId: c.id, md: last.md, gi: last.gi })}>
+                      <span>{last.home ? name : s.teams[last.opp]}</span><b>{last.hg}:{last.ag}</b><span>{last.home ? s.teams[last.opp] : name}</span>
+                    </button>
+                    {rep && <p className="lr-k-teaser" id="home-report" style={{ fontSize: 13.5, color: "var(--chalk)" }}>{rep.teaser} <button className="lr-str-btn" onClick={() => openMatch({ leagueId: c.id, md: last.md, gi: last.gi })}>Bericht lesen</button></p>}
+                  </>
+                ) : <p className="lr-hint">Noch kein Spiel gespielt.</p>}
+              </div>
+              <div>
+                <small className="lr-hint">Tabelle im Umfeld</small>
+                <table className="lr-tbl" id="home-around"><tbody>
+                  {around.map((r) => (
+                    <tr key={r.idx} data-me={r.idx === i ? "1" : "0"} style={r.idx === i ? { background: "var(--accent-tint)", fontWeight: 600 } : undefined}>
+                      <td className="pos">{r.pos}</td>
+                      <td className="name"><Logo name={r.name} />{r.name}</td>
+                      <td>{r.sp}</td><td className="pkt">{r.pkt}</td>
+                    </tr>
+                  ))}
+                </tbody></table>
+              </div>
+            </div>
+            <div className="lr-home-grid" style={{ marginTop: 10 }}>
+              <div>
+                <small className="lr-hint">Torschützen</small>
+                {scorers.length ? scorers.map((x) => <div className="lr-k-row" key={x.name}><PlayerLink name={x.name} /><b>{x.tore}</b></div>) : <p className="lr-hint">Noch keine Tore.</p>}
+              </div>
+              <div>
+                <small className="lr-hint">Titel</small>
+                {titles.total ? titles.list.map((t) => <div className="lr-k-row" key={t.comp}><span>🏆 {t.comp}</span><b>{t.seasons.length}×</b></div>) : <p className="lr-hint">Noch kein Titel gewonnen.</p>}
+              </div>
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------------- Statistik aus der Historie ---------------- */
+
+/** Ewige Tabelle einer Liga aus allen archivierten Saisons (nur vollständige Tabellen zählen für Spiele/Tore; Titel zählen immer). */
+function eternalTable(items) {
+  const m = new Map();
+  let full = 0;
+  const get = (n) => { if (!m.has(n)) m.set(n, { name: n, saisons: 0, sp: 0, s: 0, u: 0, n: 0, t: 0, gt: 0, pkt: 0, titel: 0 }); return m.get(n); };
+  items.forEach((h) => {
+    if (!Array.isArray(h.table) || !h.table.length) return;
+    get(h.table[0].name).titel++;
+    if (h.compact) return;
+    full++;
+    h.table.forEach((r) => {
+      const e = get(r.name);
+      e.saisons++; e.sp += r.sp || 0; e.s += r.s || 0; e.u += r.u || 0; e.n += r.n || 0; e.t += r.t || 0; e.gt += r.gt || 0; e.pkt += r.pkt || 0;
+    });
+  });
+  const rows = [...m.values()].map((e) => ({ ...e, diff: e.t - e.gt }))
+    .sort((a, b) => b.pkt - a.pkt || b.diff - a.diff || b.titel - a.titel || a.name.localeCompare(b.name, "de"));
+  rows.forEach((r, i) => { r.pos = i + 1; });
+  return { rows, full, total: items.length };
+}
+
+/** Rekorde einer Liga aus den archivierten Tabellen (verkürzte Einträge zählen nur bei Titeln und Serien). */
+function historyRecords(items) {
+  const out = [];
+  const full = items.filter((h) => !h.compact && Array.isArray(h.table) && h.table.length > 2);
+  const best = (rows, key, dir, label, fmt) => {
+    let top = null;
+    rows.forEach(({ h, r }) => { if (top == null || (dir > 0 ? r[key] > top.r[key] : r[key] < top.r[key])) top = { h, r }; });
+    if (top) out.push({ title: label, text: `${top.r.name} – ${fmt(top.r)} (${top.h.label})` });
+  };
+  const all = full.flatMap((h) => h.table.map((r) => ({ h, r })));
+  if (all.length) {
+    best(all, "pkt", 1, "Meiste Punkte in einer Saison", (r) => `${r.pkt} Punkte`);
+    best(all.filter(({ r }) => r.sp >= 10), "pkt", -1, "Wenigste Punkte in einer Saison", (r) => `${r.pkt} Punkte`);
+    best(all, "diff", 1, "Beste Tordifferenz", (r) => `${r.diff > 0 ? "+" : ""}${r.diff} (${r.t}:${r.gt})`);
+    best(all, "t", 1, "Meiste Tore in einer Saison", (r) => `${r.t} Tore`);
+    best(all, "gt", -1, "Wenigste Gegentore", (r) => `${r.gt} Gegentore`);
+    best(all, "gt", 1, "Meiste Gegentore", (r) => `${r.gt} Gegentore`);
+    best(all, "s", 1, "Meiste Siege in einer Saison", (r) => `${r.s} Siege`);
+    best(all, "n", 1, "Meiste Niederlagen in einer Saison", (r) => `${r.n} Niederlagen`);
+  }
+  const marg = full.map((h) => ({ h, m: h.table[0].pkt - h.table[1].pkt }));
+  if (marg.length) {
+    const big = marg.reduce((a, b) => (b.m > a.m ? b : a));
+    const small = marg.reduce((a, b) => (b.m < a.m ? b : a));
+    out.push({ title: "Größter Meistervorsprung", text: `${big.h.table[0].name} – ${big.m} Punkte vor ${big.h.table[1].name} (${big.h.label})` });
+    out.push({ title: "Knappster Meister", text: `${small.h.table[0].name} – ${small.m === 0 ? "nur durch das Torverhältnis" : `${small.m} ${small.m === 1 ? "Punkt" : "Punkte"} vor ${small.h.table[1].name}`} (${small.h.label})` });
+  }
+  // Titelserien (alle Einträge, auch verkürzte)
+  const byLabel = [...items].filter((h) => Array.isArray(h.table) && h.table.length).sort((a, b) => String(a.label).localeCompare(String(b.label)));
+  let run = null;
+  let bestRun = null;
+  byLabel.forEach((h) => {
+    const n = h.table[0].name;
+    run = run && run.name === n ? { name: n, len: run.len + 1, from: run.from, to: h.label } : { name: n, len: 1, from: h.label, to: h.label };
+    if (!bestRun || run.len > bestRun.len) bestRun = run;
+  });
+  if (bestRun && bestRun.len >= 2) out.push({ title: "Längste Titelserie", text: `${bestRun.name} – ${bestRun.len} Meisterschaften in Folge (${bestRun.from} bis ${bestRun.to})` });
+  const withU = items.filter((h) => Array.isArray(h.unbeaten) && h.unbeaten[0]).map((h) => ({ h, u: h.unbeaten[0] }));
+  if (withU.length) {
+    const b = withU.reduce((a, c) => (c.u.len > a.u.len ? c : a));
+    out.push({ title: "Längste Serie ohne Niederlage", text: `${b.u.name} – ${b.u.len} Spiele (${b.h.label})` });
+  }
+  return out;
+}
+
+/** Ewige Torjägerliste: Summe der in den Historieneinträgen gespeicherten Torschützenlisten (je Saison die besten 10). */
+function eternalScorers(items) {
+  const m = new Map();
+  items.forEach((h) => {
+    (Array.isArray(h.scorers) ? h.scorers : []).forEach((x, i) => {
+      const e = m.get(x.name) || { name: x.name, tore: 0, saisons: 0, koenig: 0, vereine: new Set() };
+      e.tore += x.tore || 0; e.saisons++; if (i === 0 && !h.compact) e.koenig++; e.vereine.add(x.verein);
+      m.set(x.name, e);
+    });
+  });
+  return [...m.values()].sort((a, b) => b.tore - a.tore || b.koenig - a.koenig || a.name.localeCompare(b.name, "de")).slice(0, 20);
+}
+
+function HistStats({ groups }) {
+  const leagues = groups.filter((g) => g.items[0] && g.items[0].type === "league");
+  const [key, setKey] = useState(leagues[0] ? leagues[0].key : null);
+  const g = leagues.find((x) => x.key === key) || leagues[0];
+  const et = useMemo(() => (g ? eternalTable(g.items) : null), [g]);
+  const rec = useMemo(() => (g ? historyRecords(g.items) : []), [g]);
+  const sc = useMemo(() => (g ? eternalScorers(g.items) : []), [g]);
+  const allSc = useMemo(() => eternalScorers(leagues.flatMap((x) => x.items)), [leagues.length, groups]);
+  if (!g) return <p className="lr-empty" id="hist-stats">Noch keine abgeschlossene Liga-Saison – die Statistik füllt sich mit der Historie.</p>;
+  return (
+    <div id="hist-stats" style={accentVars(g.accent)}>
+      <div className="lr-rounds" style={{ paddingTop: 6 }}>
+        {leagues.map((x) => (
+          <button key={x.key} className="lr-round-btn" data-on={x.key === g.key ? "1" : "0"} style={x.key === g.key ? accentVars(x.accent) : undefined}
+            onClick={() => setKey(x.key)}>{x.name} · {x.items.length}</button>
+        ))}
+      </div>
+
+      <h3 className="lr-hist-group-h" style={{ borderBottomColor: g.accent }}>Ewige Tabelle – {g.name}</h3>
+      <p className="lr-hint" id="hist-et-note">{et.total} {et.total === 1 ? "Saison" : "Saisons"} in der Historie{et.full < et.total ? `, davon ${et.full} mit vollständiger Tabelle (verkürzte Einträge zählen nur als Titel)` : ""}.</p>
+      <div className="lr-tblbig-wrap">
+        <table className="lr-tbl" id="hist-et">
+          <thead><tr><th className="c-pos" style={{ textAlign: "left", paddingLeft: 8 }}>#</th><th>Mannschaft</th><th className="lr-hide-sm">Sais.</th><th>Sp</th><th className="lr-hide-sm">S</th><th className="lr-hide-sm">U</th><th className="lr-hide-sm">N</th><th className="lr-hide-sm">Tore</th><th>Diff</th><th>Pkt</th><th>🏆</th></tr></thead>
+          <tbody>
+            {et.rows.slice(0, 30).map((r) => (
+              <tr key={r.name}>
+                <td className="pos">{r.pos}</td>
+                <td className="name"><Logo name={r.name} /><TeamLink name={r.name} /></td>
+                <td className="lr-hide-sm">{r.saisons}</td>
+                <td>{r.sp}</td>
+                <td className="lr-hide-sm">{r.s}</td><td className="lr-hide-sm">{r.u}</td><td className="lr-hide-sm">{r.n}</td>
+                <td className="lr-hide-sm">{r.t}:{r.gt}</td>
+                <td>{r.diff > 0 ? `+${r.diff}` : r.diff}</td>
+                <td className="pkt">{r.pkt}</td>
+                <td>{r.titel || ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 className="lr-hist-group-h" style={{ borderBottomColor: g.accent, marginTop: 26 }}>Rekorde – {g.name}</h3>
+      <div id="hist-records" className="lr-k-card">
+        {rec.length ? rec.map((r) => <div className="lr-k-row" key={r.title}><span>{r.title}</span><b style={{ textAlign: "right" }}>{r.text}</b></div>) : <p className="lr-hint">Rekorde entstehen aus vollständigen Saisontabellen.</p>}
+      </div>
+
+      <h3 className="lr-hist-group-h" style={{ borderBottomColor: g.accent, marginTop: 26 }}>Ewige Torjäger</h3>
+      <div className="lr-k-two" style={{ display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+        {[[`Nur ${g.name}`, sc, "hist-scorers"], ["Alle Ligen zusammen", allSc, "hist-scorers-all"]].map(([head, list, id]) => (
+          <div key={id}>
+            <div className="lr-duel-h">{head}</div>
+            <table className="lr-top-tbl" id={id}>
+              <colgroup><col className="r" /><col /><col /><col className="g" /></colgroup>
+              <thead><tr><th /><th>Spieler</th><th className="v">Verein(e)</th><th className="g">Tore</th></tr></thead>
+              <tbody>
+                {list.slice(0, 15).map((e, i) => (
+                  <tr key={e.name}>
+                    <td className="r">{i + 1}</td>
+                    <td>{e.name}{e.koenig ? <span className="vor"> {e.koenig}× Torschützenkönig</span> : null}</td>
+                    <td className="v">{[...e.vereine].slice(0, 2).join(", ")}</td>
+                    <td className="g">{e.tore}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+      <p className="lr-hint">Gezählt werden die je Saison gespeicherten besten zehn Torschützen.</p>
+    </div>
+  );
+}
+
 function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromotion, onRestart, section }) {
   const [filter, setFilter] = useState("all");
+  const [view, setView] = useState("liste");
   const titles = useMemo(() => {
     const out = { cup: {}, facup: {}, copa: {}, coppa: {}, coupe: {}, tournko: {}, cl: {}, el: {}, ecl: {} };
     [...LEGACY_LEAGUES, ...LEAGUES, ...ENGLAND, ...SPAIN, ...ITALY, ...FRANCE, ...WORLD_LEAGUES].forEach((l) => { out[l.id] = {}; });
@@ -20505,6 +21255,10 @@ function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromo
     <>
       <div className="lr-bar">
         <h2 className="disp" style={{ fontSize: 20 }}>Historie</h2>
+        <div className="lr-k-chips" role="group" aria-label="Ansicht" style={{ margin: "0 0 0 14px" }}>
+          <button className="lr-k-chip" id="hist-view-liste" data-on={view === "liste" ? "1" : "0"} onClick={() => setView("liste")}>Saisons</button>
+          <button className="lr-k-chip" id="hist-view-stats" data-on={view === "stats" ? "1" : "0"} onClick={() => setView("stats")}>Statistik</button>
+        </div>
         <div className="lr-spacer" />
         {section === "de" && <button className="lr-btn lr-btn-sm" onClick={onPromotion}>Alle Ligen abschließen</button>}
         <button className="lr-btn lr-btn-sm" id="backup-open" onClick={onBackup}>Sichern</button>
@@ -20520,6 +21274,8 @@ function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromo
         </p>
       )}
 
+      {view === "stats" && <HistStats groups={groups} />}
+      {view === "liste" && (<>
       {boards.length > 0 && (
         <div className="lr-titles" style={{ marginTop: 26 }}>
           {boards.map((b) => {
@@ -20648,6 +21404,7 @@ function Historie({ history, open, setOpen, onExport, onBackup, onReset, onPromo
       })}
       </div>
       ))}
+      </>)}
     </>
   );
 }
