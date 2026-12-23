@@ -10254,7 +10254,7 @@ function freshData() {
     const sn = newSeason(l.teams, l.teams.map((n) => TEAM_START[n]), "2026/27", defaultStart(l.id, "2026/27"));
     active[l.id] = canRealSchedule(sn, l.id) ? applyRealSchedule(sn, l.id, false) : sn;
   });
-  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], eternalBase: {}, startStr: null, clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
+  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], eternalBase: {}, startStr: null, tickers: {}, clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
     regional: [] };
 }
 
@@ -10271,7 +10271,7 @@ function normalize(d0) {
       [id, s && Array.isArray(s.teams) ? { ...s, teams: s.teams.map(alias) } : s])),
     regional: Array.isArray(d0.regional) ? d0.regional.map((c) => ({ ...c, name: alias(c.name) })) : d0.regional,
   };
-  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), transferLog: Array.isArray(d.transferLog) ? d.transferLog : [], eternalBase: normObj(d.eternalBase), startStr: d.startStr && typeof d.startStr === "object" && d.startStr.str ? d.startStr : null, clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
+  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), transferLog: Array.isArray(d.transferLog) ? d.transferLog : [], eternalBase: normObj(d.eternalBase), tickers: normObj(d.tickers), startStr: d.startStr && typeof d.startStr === "object" && d.startStr.str ? d.startStr : null, clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
   // Vereine, für die inzwischen eine echte Kaderliste dazugekommen ist, bekommen sie
   // nachträglich — aber jeder nur einmal, damit eigene Änderungen erhalten bleiben.
   out.regional = Array.isArray(d.regional) ? d.regional : []; // alter Regionalliga-Topf, nur noch aufbewahrt
@@ -11984,6 +11984,42 @@ div.lr-name { display: flex; align-items: center; }
 .lr-hist-n { display: inline-flex; align-items: center; }
 .lr-home-card { margin-bottom: 16px; }
 .lr-live-card { margin-bottom: 16px; }
+.lr-full { position: fixed; inset: 0; z-index: 90; background: var(--bg); color: var(--chalk); display: flex; flex-direction: column; overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.lr-full-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 2px solid var(--accent); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+.lr-full-bar h2 { margin: 0; font-size: 20px; }
+.lr-full-min { font-size: 26px; font-weight: 700; min-width: 76px; font-variant-numeric: tabular-nums; }
+.lr-full-min[data-on="1"] { color: #6FCF97; }
+.lr-full-ask { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 16px; background: var(--accent-tint); }
+.lr-full-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; padding: 12px 16px; align-items: start; }
+.lr-full-game { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.lr-full-line { display: grid; grid-template-columns: minmax(0,1fr) auto 62px auto minmax(0,1fr); align-items: center; gap: 8px; }
+.lr-full-team { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.lr-full-team.r { justify-content: flex-end; text-align: right; }
+.lr-full-team span { overflow: hidden; text-overflow: ellipsis; }
+.lr-full-step { display: flex; gap: 4px; }
+.lr-full-step .lr-btn { min-width: 36px; min-height: 36px; font-size: 18px; padding: 0; }
+.lr-full-score { font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.lr-full-hz { text-align: center; font-size: 12px; color: var(--muted, #9db3a6); }
+.lr-full-goals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lr-full-goal { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
+.lr-full-goal[data-side="a"] { margin-left: auto; }
+.lr-full-goal input { width: 40px; }
+.lr-full-goal input, .lr-full-goal select, .lr-full-bar select { background: transparent; color: var(--chalk); border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; font-size: 13px; }
+.lr-full-goal select option, .lr-full-bar select option { color: #000; }
+.lr-full-table { position: sticky; top: 66px; }
+.lr-full-table .lr-live-tab th:nth-child(3), .lr-full-table .lr-live-tab td:nth-child(3) { text-align: left; }
+.lr-full-move { width: 14px; font-size: 10px; }
+.lr-full-move[data-dir="up"] { color: #6FCF97; }
+.lr-full-move[data-dir="down"] { color: #E4514A; }
+@media (max-width: 860px) {
+  .lr-full-grid { grid-template-columns: minmax(0,1fr); }
+  .lr-full-table { position: static; }
+}
+@media (max-width: 560px) {
+  .lr-full-line { grid-template-columns: auto auto auto; justify-content: center; }
+  .lr-full-team { grid-column: 1 / -1; justify-content: center; }
+  .lr-full-team.r { justify-content: center; }
+}
 .lr-live-tbl tr[data-zone="up"] .pos { box-shadow: inset 3px 0 0 #5FBF77; }
 .lr-live-tbl tr[data-zone="po"] .pos { box-shadow: inset 3px 0 0 #E8C23C; }
 .lr-live-tbl tr[data-zone="down"] .pos { box-shadow: inset 3px 0 0 #E4514A; }
@@ -12916,6 +12952,7 @@ export default function Tabellenrechner() {
   const [euPh, setEuPh] = useState({ cl: 0, el: 0, ecl: 0 });
   const [euMd, setEuMd] = useState({ cl: 0, el: 0, ecl: 0 });
   const [modal, setModal] = useState(null);
+  const [tickerAt, setTickerAt] = useState(null);
   const [evDrift, setEvDrift] = useState(true);
   const [m3, setM3] = useState(null);
   const [kstack, setKstack] = useState([]);
@@ -13249,6 +13286,38 @@ export default function Tabellenrechner() {
         ...sn, results: { ...sn.results, [`${mdIdx}:${gi}`]: { h: String(hg), a: String(ag), sc } },
       })),
     });
+  };
+
+  /** Eigener Liveticker im Vollbild: gemerkten Stand öffnen oder mit den vorhandenen Ergebnissen anlegen. */
+  const tickerKey = (leagueId, label, m, seed) => `${leagueId}|${label}|${m}|${seed}`;
+  const openTicker = () => {
+    const key = tickerKey(league.id, season.label, mdIdx, season.seed);
+    if (!(data.tickers || {})[key]) {
+      const games = {};
+      currentMd.forEach((_, gi) => {
+        const r = parsedResult(season.results, mdIdx, gi);
+        const raw = season.results[`${mdIdx}:${gi}`];
+        games[gi] = r ? { h: r[0], a: r[1], sc: Array.isArray(raw.sc) ? raw.sc.map((x) => ({ ...x, p: x.p || "", m: x.m || 1 })) : [] } : { h: 0, a: 0, sc: [] };
+      });
+      setData((d) => ({ ...d, tickers: { ...(d.tickers || {}), [key]: { phase: "vor", base: 0, since: null, speed: 1, games } } }));
+    }
+    setTickerAt({ key, leagueId: league.id, md: mdIdx });
+  };
+  const changeTicker = (key, fn) => setData((d) => (d.tickers && d.tickers[key] ? { ...d, tickers: { ...d.tickers, [key]: fn(d.tickers[key]) } } : d));
+  const dropTicker = (d, key) => { const t = { ...(d.tickers || {}) }; delete t[key]; return t; };
+  const finishTicker = (at) => {
+    setData((d) => {
+      const tk = d.tickers && d.tickers[at.key];
+      const s = d.active[at.leagueId];
+      if (!tk || !s) return d;
+      const results = { ...s.results };
+      Object.entries(tk.games).forEach(([gi, g]) => {
+        const sc = g.sc.filter((x) => x.p).sort((x, y) => x.m - y.m);
+        results[`${at.md}:${gi}`] = { h: String(g.h), a: String(g.a), sc };
+      });
+      return { ...d, active: { ...d.active, [at.leagueId]: { ...s, results } }, tickers: dropTicker(d, at.key) };
+    });
+    setTickerAt(null);
   };
 
   /** Alle offenen Spiele des Spieltags vorab auswürfeln und als Liveticker abspielen. */
@@ -13654,7 +13723,7 @@ export default function Tabellenrechner() {
         };
         if (canRealSchedule(active[id], id)) active[id] = applyRealSchedule(active[id], id, false);
       });
-      return applyStartStrengths({ ...d, active, conquest: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], eternalBase: {}, euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } });
+      return applyStartStrengths({ ...d, active, conquest: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], eternalBase: {}, tickers: {}, euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } });
     });
     setMd(ZERO_MD);
     setCupRound(0);
@@ -13959,9 +14028,11 @@ export default function Tabellenrechner() {
               disabled={!currentMd.some((_, gi) => parsedResult(season.results, mdIdx, gi))} title="Spieltagsbericht: der ganze Spieltag in Worten">Spieltagsbericht</button>
             <button className="lr-btn lr-btn-sm" id="sim-five" onClick={() => simulateMatchday("five")}
               title="Die nächsten fünf Spieltage auf einmal simulieren (eingetragene Ergebnisse bleiben)">5 Spieltage</button>
+            <button className="lr-btn lr-btn-sm lr-btn-p" id="ticker-open" onClick={openTicker}
+              title="Vollbild: Tore selbst eintragen, die Tabelle läuft live mit">Liveticker</button>
             <button className="lr-btn lr-btn-sm" id="live-open" onClick={startLive}
               disabled={!currentMd.some((_, gi) => !parsedResult(season.results, mdIdx, gi))}
-              title="Den Spieltag als Liveticker verfolgen (zwei Minuten pro Spiel)">Liveticker</button>
+              title="Die offenen Spiele würfeln und als Ticker abspielen (zwei Minuten)">Ticker simulieren</button>
             <button className="lr-btn lr-btn-sm" onClick={() => simulateMatchday("all")}>Rest der Saison</button>
             <button className="lr-btn lr-btn-sm" onClick={fillSeasonGoals}>Alle Torschützen auslosen</button>
             <button className="lr-btn lr-btn-sm" onClick={clearMatchday}>Leeren</button>
@@ -14510,6 +14581,16 @@ export default function Tabellenrechner() {
       ) : null}
 
       {m3 && <Match3D spec={m3} onClose={() => setM3(null)} />}
+
+      {tickerAt && (data.tickers || {})[tickerAt.key] && data.active[tickerAt.leagueId] && (
+        <ManualTicker tk={data.tickers[tickerAt.key]} leagueName={LEAGUE_BY_ID[tickerAt.leagueId].name} accent={LEAGUE_BY_ID[tickerAt.leagueId].accent}
+          season={data.active[tickerAt.leagueId]} mdIdx={tickerAt.md}
+          fixtures={makeFixtures(data.active[tickerAt.leagueId].teams.length, data.active[tickerAt.leagueId].seed)}
+          onChange={(fn) => changeTicker(tickerAt.key, fn)}
+          onClose={() => setTickerAt(null)}
+          onFinish={() => finishTicker(tickerAt)}
+          onDiscard={() => { setData((d) => ({ ...d, tickers: dropTicker(d, tickerAt.key) })); setTickerAt(null); }} />
+      )}
 
       {modal && modal.type === "live" && season && (
         <LiveTicker games={modal.games} season={season} fixtures={fixtures} mdIdx={modal.mdIdx}
@@ -20832,6 +20913,156 @@ function LiveTicker({ games, season, fixtures, mdIdx, onClose, onFinish }) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+/* ---------------- Eigener Liveticker im Vollbild ---------------- */
+
+const TICKER_PHASES = { vor: "Vor dem Anpfiff", h1: "1. Halbzeit", pause: "Halbzeit", h2: "2. Halbzeit" };
+
+/** Spielminute aus dem gespeicherten Stand: `base` Sekunden bis zum letzten Start, `since` Startzeit der laufenden Halbzeit, `speed` Spielsekunden je Sekunde. */
+function tickerMinute(tk, now) {
+  if (tk.phase === "vor") return 0;
+  const sec = tk.base + (tk.since ? Math.max(0, (now - tk.since) / 1000) * (tk.speed || 1) : 0);
+  return Math.max(1, Math.floor(sec / 60) + 1);
+}
+
+/**
+ * Der Spieltag im Vollbild: links die Spiele mit Toren zum selbst Eintragen, rechts die Tabelle, die live mitläuft. Der Zwischenstand liegt in `data.tickers`
+ * (überlebt Schließen und Neuladen); erst „Abpfiff“ schreibt die Ergebnisse in die Saison.
+ */
+function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChange, onClose, onFinish, onDiscard }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [ask, setAsk] = useState(null);
+  const box = useRef(null);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    const h = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    const el = box.current;
+    if (el && el.requestFullscreen) { const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => {}); }
+    return () => {
+      window.removeEventListener("keydown", h);
+      if (document.fullscreenElement && document.exitFullscreen) { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); }
+    };
+  }, []);
+
+  const minute = tickerMinute(tk, now);
+  const clock = tk.phase === "pause" ? "Halbzeit" : tk.phase === "vor" ? "–"
+    : tk.phase === "h1" && minute > 45 ? `45+${minute - 45}'` : tk.phase === "h2" && minute > 90 ? `90+${minute - 90}'` : `${minute}'`;
+  const games = fixtures[mdIdx].map(([h, a], gi) => ({ h, a, gi, st: tk.games[gi] || { h: 0, a: 0, sc: [] }, running: tk.phase !== "vor" || !!parsedResult(season.results, mdIdx, gi) || !!(tk.games[gi] && tk.games[gi].h + tk.games[gi].a > 0) }));
+
+  const res = { ...season.results };
+  games.forEach((g) => { if (g.running) res[`${mdIdx}:${g.gi}`] = { h: String(g.st.h), a: String(g.st.a) }; });
+  const rows = computeTable(season.teams, fixtures, res);
+  const without = { ...season.results };
+  games.forEach((g) => delete without[`${mdIdx}:${g.gi}`]);
+  const before = Object.fromEntries(computeTable(season.teams, fixtures, without).map((r, i) => [r.name, i]));
+
+  const setGame = (gi, fn) => onChange((t) => ({ ...t, games: { ...t.games, [gi]: fn(t.games[gi] || { h: 0, a: 0, sc: [] }) } }));
+  const goal = (gi, side) => {
+    const m = tk.phase === "pause" ? 45 : Math.min(120, tickerMinute(tk, Date.now()) || 1);
+    setGame(gi, (g) => ({ ...g, [side]: g[side] + 1, sc: [...g.sc, { t: side, p: "", m }] }));
+  };
+  const unGoal = (gi, side) => setGame(gi, (g) => {
+    if (g[side] <= 0) return g;
+    const i = g.sc.map((x) => x.t).lastIndexOf(side);
+    return { ...g, [side]: g[side] - 1, sc: i >= 0 ? g.sc.filter((_, k) => k !== i) : g.sc };
+  });
+  const setScorer = (gi, i, key, val) => setGame(gi, (g) => ({ ...g, sc: g.sc.map((x, k) => (k === i ? { ...x, [key]: val } : x)) }));
+
+  const kickOff = () => onChange((t) => ({ ...t, phase: "h1", base: 0, since: Date.now() }));
+  const halfTime = () => onChange((t) => ({ ...t, phase: "pause", base: 45 * 60, since: null, games: Object.fromEntries(games.map((g) => [g.gi, { ...g.st, hz: `${g.st.h}:${g.st.a}` }])) }));
+  const second = () => onChange((t) => ({ ...t, phase: "h2", base: 45 * 60, since: Date.now() }));
+  const speed = (v) => onChange((t) => ({ ...t, base: t.since ? t.base + Math.max(0, (Date.now() - t.since) / 1000) * (t.speed || 1) : t.base, since: t.since ? Date.now() : null, speed: v }));
+
+  return (
+    <div className="lr-full" id="ticker" ref={box} style={accentVars(accent)} role="dialog" aria-label="Liveticker">
+      <div className="lr-full-bar">
+        <h2>{leagueName} · {mdIdx + 1}. Spieltag</h2>
+        <span className="lr-full-min" id="ticker-min" data-on={tk.since ? "1" : "0"}>{clock}</span>
+        <span className="lr-hint" id="ticker-phase">{tk.phase === "pause" ? "Pause" : TICKER_PHASES[tk.phase]}</span>
+        {tk.phase === "vor" && <button className="lr-btn lr-btn-p" id="ticker-start" onClick={kickOff}>Anpfiff</button>}
+        {tk.phase === "h1" && <button className="lr-btn lr-btn-p" id="ticker-half" onClick={halfTime}>Halbzeit</button>}
+        {tk.phase === "pause" && <button className="lr-btn lr-btn-p" id="ticker-second" onClick={second}>2. Halbzeit anpfeifen</button>}
+        {tk.phase === "h2" && <button className="lr-btn lr-btn-p" id="ticker-end" onClick={() => setAsk("end")}>Abpfiff</button>}
+        <label className="lr-hint">Uhr <select id="ticker-speed" value={tk.speed || 1} onChange={(e) => speed(Number(e.target.value))}>
+          <option value={1}>echte Zeit</option><option value={10}>10× schneller</option><option value={60}>1 Sek. = 1 Min.</option>
+        </select></label>
+        <div className="lr-spacer" />
+        <button className="lr-btn lr-btn-sm" id="ticker-discard" onClick={() => setAsk("discard")}>Verwerfen</button>
+        <button className="lr-btn lr-btn-sm" id="ticker-close" onClick={onClose}>Schließen</button>
+      </div>
+      {ask && (
+        <div className="lr-full-ask" id="ticker-ask">
+          <span>{ask === "end" ? "Abpfiff: Ergebnisse dieses Spieltags speichern?" : "Diesen Ticker verwerfen? Die Tore gehen verloren, die Saison bleibt wie vorher."}</span>
+          <button className="lr-btn lr-btn-p" id="ticker-yes" onClick={ask === "end" ? onFinish : onDiscard}>{ask === "end" ? "Speichern" : "Verwerfen"}</button>
+          <button className="lr-btn" onClick={() => setAsk(null)}>Zurück</button>
+        </div>
+      )}
+      <div className="lr-full-grid">
+        <div className="lr-full-games">
+          {games.map((g) => {
+            const home = season.teams[g.h];
+            const away = season.teams[g.a];
+            const side = (t, idx) => (season.squads && season.squads[idx] ? playersOf(season.squads[idx]) : []);
+            return (
+              <div className="lr-full-game" key={g.gi} data-gi={g.gi}>
+                <div className="lr-full-line">
+                  <span className="lr-full-team r"><span>{home}</span><Logo name={home} /></span>
+                  <span className="lr-full-step">
+                    <button className="lr-btn" data-act="hm" aria-label={`Tor zurücknehmen ${home}`} onClick={() => unGoal(g.gi, "h")} disabled={g.st.h <= 0}>−</button>
+                    <button className="lr-btn lr-btn-p" data-act="hp" aria-label={`Tor für ${home}`} onClick={() => goal(g.gi, "h")}>+</button>
+                  </span>
+                  <b className="lr-full-score">{g.running ? `${g.st.h}:${g.st.a}` : "–:–"}</b>
+                  <span className="lr-full-step">
+                    <button className="lr-btn lr-btn-p" data-act="ap" aria-label={`Tor für ${away}`} onClick={() => goal(g.gi, "a")}>+</button>
+                    <button className="lr-btn" data-act="am" aria-label={`Tor zurücknehmen ${away}`} onClick={() => unGoal(g.gi, "a")} disabled={g.st.a <= 0}>−</button>
+                  </span>
+                  <span className="lr-full-team"><Logo name={away} /><span>{away}</span></span>
+                </div>
+                {g.st.hz && tk.phase !== "h1" && <div className="lr-full-hz">Halbzeit {g.st.hz}</div>}
+                {g.st.sc.length > 0 && (
+                  <div className="lr-full-goals">
+                    {g.st.sc.map((x, i) => (
+                      <span key={i} className="lr-full-goal" data-side={x.t}>
+                        <input aria-label="Minute" inputMode="numeric" value={x.m} onChange={(e) => setScorer(g.gi, i, "m", Math.max(1, Math.min(120, parseInt(e.target.value, 10) || 1)))} />'
+                        <select aria-label="Torschütze" value={x.p} onChange={(e) => setScorer(g.gi, i, "p", e.target.value)}>
+                          <option value="">{x.t === "h" ? home : away}: Torschütze?</option>
+                          {side(x.t, x.t === "h" ? g.h : g.a).map((pl) => <option key={pl.n} value={pl.n}>{pl.n}</option>)}
+                        </select>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="lr-full-table">
+          <div className="lr-pl-sec"><span>Tabelle live</span></div>
+          <table className="lr-live-tab" id="ticker-table">
+            <thead><tr><th>#</th><th></th><th>Mannschaft</th><th>Sp</th><th>Tore</th><th>Diff</th><th>Pkt</th></tr></thead>
+            <tbody>
+              {rows.map((r, i) => {
+                const up = before[r.name] - i;
+                return (
+                  <tr key={r.name}>
+                    <td>{i + 1}</td>
+                    <td className="lr-full-move" data-dir={up > 0 ? "up" : up < 0 ? "down" : ""}>{up > 0 ? "▲" : up < 0 ? "▼" : ""}</td>
+                    <td><Logo name={r.name} />{r.name}</td>
+                    <td>{r.sp}</td>
+                    <td>{r.t}:{r.gt}</td>
+                    <td>{r.diff > 0 ? `+${r.diff}` : r.diff}</td>
+                    <td><b>{r.pkt}</b></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 
