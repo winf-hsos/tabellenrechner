@@ -18,7 +18,7 @@ with sync_playwright() as p:
     pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page()
     js = []
     pg.on("pageerror", lambda e: js.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ok(pg.locator("#sec-more option").count() == len(WORLD) + 1, f"Länderauswahl mit {len(WORLD)} weiteren Ländern")
     for c in WORLD:
         key = c["key"]; name = c["name"]
@@ -75,7 +75,7 @@ with sync_playwright() as p:
         ok(len(hist) == 1 and hist[0]["winner"] == champ, f"{name}: Pokal in der Historie, Sieger {champ}")
         # Saisonabschluss mit Auf- und Abstieg
         for lg in c["leagues"]:
-            pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(500)
+            pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(500)
         pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)
         pg.get_by_role("button", name="Alle Ligen des Landes mit Auf- und Abstieg").click(); pg.wait_for_timeout(1000)
         d2 = state(pg); nach = d2["active"]

@@ -46,7 +46,7 @@ with sync_playwright() as p:
     pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page()
     js = []
     pg.on("pageerror", lambda e: js.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-nt").click(); pg.wait_for_timeout(300)
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
     ok(tabs == ["Turnier", "Nationen", "Nachrichten", "Historie"], f"Länderspiele-Tabs {tabs}")

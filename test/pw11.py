@@ -1,6 +1,6 @@
 import os
 from playwright.sync_api import sync_playwright
-URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html"
+URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga"
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={"width":1300,"height":1000}).new_page()
     pg.goto(URL); pg.wait_for_selector(".lr-tab"); pg.locator("#tab-euro").click(); pg.locator("#eu-start").click(); pg.wait_for_selector(".lr-game")

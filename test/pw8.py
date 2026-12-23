@@ -1,7 +1,7 @@
 import os
 from playwright.sync_api import sync_playwright
 import re
-URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html"
+URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga"
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={"width":1300,"height":1000}).new_page()
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -13,7 +13,7 @@ with sync_playwright() as p:
         pg.locator("#eu-sim-round").click(); pg.locator("#eu-close").click(); pg.locator("#eu-close-ok").click()
     for name in ["Bundesliga","2. Bundesliga","3. Liga"]:
         pg.locator(".lr-tab", has_text=re.compile("^"+re.escape(name)+"$")).click()
-        pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(150)
+        pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(150)
     pg.locator(".lr-tab", has_text="Historie").click()
     pg.get_by_role("button", name="Alle Ligen abschließen").click()
     pg.get_by_role("button", name=re.compile("Abschließen und neu besetzen")).click(); pg.wait_for_timeout(400)

@@ -18,7 +18,7 @@ def pick(pg, league_name, names):
 with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={"width": 1300, "height": 1000}); pg = ctx.new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-cu").click(); pg.wait_for_selector("#cu-new-name")
     ok(pg.locator("#tab-cu-manage").get_attribute("data-on") == "1", "Abschnitt „Eigene Ligen“ öffnet die Verwaltung")
     # eigene Vereine mit Logo
@@ -56,7 +56,7 @@ with sync_playwright() as p:
     ok(pg.locator(".lr-tbl tbody tr").count() == 6, "Tabelle mit 6 Mannschaften")
     ok(pg.locator(".lr-tbl .lr-logo").count() >= 6, "Logos in der Tabelle (auch das des eigenen Vereins)")
     ok("FC Testhausen" in pg.locator(".lr-tbl").inner_text(), "eigener Verein in der Tabelle")
-    pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(900)
+    pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(900)
     d = state(pg)
     ok(len(d["active"][lid]["results"]) == 30, "10 Spieltage x 3 Spiele simuliert (30)")
     pg.locator("#playall-open").click(); pg.locator("#playall-go").click(); pg.wait_for_timeout(2500)

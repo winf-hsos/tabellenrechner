@@ -13,7 +13,7 @@ RES = set()
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-fr").click(); pg.wait_for_timeout(300)
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
     ok(tabs == ["Ligue 1", "Ligue 2", "Ligue 3", "Coupe de France", "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"], f"Frankreich-Tabs: {tabs}")
@@ -73,7 +73,7 @@ with sync_playwright() as p:
     ok(opts == ["alle", "Ligue 1", "Ligue 2", "Ligue 3", "Coupe de France"], f"Kalender-Filter: {opts}")
     # Auf- und Abstieg
     for nm in ("Ligue 1", "Ligue 2", "Ligue 3"):
-        pg.locator(".lr-tab", has_text=nm).first.click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(500)
+        pg.locator(".lr-tab", has_text=nm).first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(500)
     pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)
     pg.get_by_role("button", name="Alle französischen Ligen mit Auf- und Abstieg").click(); pg.wait_for_timeout(1000)
     d = state(pg); nach = d["active"]

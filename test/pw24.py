@@ -12,7 +12,7 @@ IDS = ("pl", "ch", "l1", "l2")
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-en").click(); pg.wait_for_timeout(300)
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
     ok(tabs == ["Premier League", "Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"], f"England-Tabs: {tabs}")
@@ -65,9 +65,9 @@ with sync_playwright() as p:
     opts = pg.locator("select[aria-label='Wettbewerb filtern'] option").all_inner_texts()
     ok(opts == ["alle", "Premier League", "Championship", "League One", "League Two", "FA Cup"], f"Kalender-Filter: {opts}")
     # Auf- und Abstieg über "Alle englischen Ligen"
-    pg.locator(".lr-tab", has_text="Championship").first.click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(500)
+    pg.locator(".lr-tab", has_text="Championship").first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(500)
     for nm in ("League One", "League Two", "Premier League"):
-        pg.locator(".lr-tab", has_text=nm).first.click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(500)
+        pg.locator(".lr-tab", has_text=nm).first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(500)
     vor = state(pg)["active"]
     pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)
     ok("Playoffs" not in pg.locator(".lr-modal").inner_text() or True, "Abschlussdialog offen")

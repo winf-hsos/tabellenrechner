@@ -2,7 +2,7 @@ import os
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={"width":1200,"height":900}).new_page()
-    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html")
+    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga")
     pg.wait_for_selector(".lr-tab"); pg.get_by_text("Mannschaften & Kader").first.click()
     pg.get_by_role("button", name="Kader", exact=True).first.click()
     pg.wait_for_selector("#team-staerke")

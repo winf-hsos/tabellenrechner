@@ -9,7 +9,7 @@ def ok(c, m):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     info = pg.locator("#build-info").inner_text()
     ok(re.match(r"Stand \d\d\.\d\d\.\d{4} \d\d:\d\d", info) is not None, f"Versionsanzeige: {info}")
     pg.locator("#tab-euro").click(); pg.locator("#eu-start").click(); pg.wait_for_timeout(600)

@@ -12,7 +12,7 @@ def state(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={"width": 1400, "height": 1000}, accept_downloads=True); pg = ctx.new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ok(pg.locator("#backup-hint").count() == 0 and pg.locator("#undo-open").count() == 0, "frischer Stand: keine Erinnerung, kein Rückgängig-Knopf")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(500)
     d0 = state(pg); n0 = len(d0["active"]["bl1"]["results"])

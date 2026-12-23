@@ -19,7 +19,7 @@ with sync_playwright() as p:
         route.fulfill(status=200, content_type="application/json", headers={"access-control-allow-origin": "*"}, body=open(f"{HERE}/liga/{lg}.json", encoding="utf8").read())
     ctx.route("https://api.openligadb.de/**", serve)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#tab-live").click(); pg.wait_for_selector("#live-bl3")
     ok(pg.locator("#live-bl1 tbody tr").count() == 18 and pg.locator("#live-bl2 tbody tr").count() == 18 and pg.locator("#live-bl3 tbody tr").count() == 20, "drei echte Tabellen (18/18/20)")
     first = json.load(open(f"{HERE}/liga/bl1.json", encoding="utf8"))[0]

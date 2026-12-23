@@ -1,7 +1,7 @@
 import os
 from playwright.sync_api import sync_playwright
 import json
-URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html"
+URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga"
 for f in ["old-save.json","prev-save.json"]:
     raw=open(f,encoding="utf-8").read()
     with sync_playwright() as p:

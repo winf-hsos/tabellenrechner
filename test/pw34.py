@@ -10,7 +10,7 @@ def state(pg): return json.loads(pg.evaluate("() => localStorage.getItem('ligare
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#playall-open").click(); pg.locator("#playall-go").click(); pg.wait_for_timeout(6000)
     d = state(pg)
     lg = [h for h in d["history"] if h["type"] == "league" and h["leagueId"] == "bl1"]
@@ -23,7 +23,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={"width": 1300, "height": 1000})
     ctx.add_init_script("localStorage.getItem('ligarechner:v2')||localStorage.setItem('ligarechner:v2'," + json.dumps(json.dumps(d)) + ")")
     pg = ctx.new_page(); pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab"); pg.wait_for_timeout(500)
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab"); pg.wait_for_timeout(500)
     box = pg.locator("#unbeaten-box")
     ok(box.count() == 1, "Kasten zu Saisonbeginn sichtbar (Serie aus der Vorsaison)")
     t = box.inner_text() if box.count() else ""

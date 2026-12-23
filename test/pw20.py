@@ -18,7 +18,7 @@ def pruefe(d, wann):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     # erste Änderung, damit gespeichert wird; dann Stärken verändern und zurücksetzen
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(700)
     pruefe(json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')")), "frischer Start")

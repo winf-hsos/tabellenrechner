@@ -12,7 +12,7 @@ def state(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1400, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Historie").first.click(); pg.wait_for_selector("#hist-view-stats"); pg.locator("#hist-view-stats").click()
     ok("Noch keine abgeschlossene" in pg.locator("#hist-stats").inner_text(), "ohne Historie: Hinweis statt Statistik")
     for _ in range(5):

@@ -14,7 +14,7 @@ def rng(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     for i in range(6):
         pg.locator("#newstr-open").click(); pg.wait_for_selector("#newstr-go")
         if i == 0: ok("70–95" in pg.locator(".lr-modal").inner_text(), "Dialog nennt die Spannen")

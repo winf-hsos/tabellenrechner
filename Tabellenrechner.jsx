@@ -2251,7 +2251,11 @@ function applyRealSchedule(s, id, mitErgebnissen) {
   const R = REAL_FIX[id];
   const perm = R.order.map((n) => s.teams.indexOf(n));
   const results = {};
-  if (mitErgebnissen) Object.entries(R.results).forEach(([k, [h, a]]) => { results[k] = { h: String(h), a: String(a), sc: [] }; });
+  if (mitErgebnissen) Object.entries(R.results).forEach(([k, [h, a]]) => {
+    const [md, gi] = k.split(":").map(Number);
+    const [x, y] = R.rounds[md][gi];
+    results[k] = { h: String(h), a: String(a), sc: fillGoals([], s.squads[perm[x]], s.squads[perm[y]], h, a) };
+  });
   return {
     ...s, teams: [...R.order], strengths: perm.map((i) => s.strengths[i]), squads: perm.map((i) => s.squads[i]),
     seed: R.seed, kicks: R.kicks, kickSeed: R.seed, start: R.kicks[0][0].slice(0, 10), results,
@@ -10050,19 +10054,6 @@ function applyStartStrengths(d) {
   return { ...d, active };
 }
 
-/** Setzt die Stärken aller Klubs, für die EA FC 27 einen Wert kennt (deutsche Profiligen `FIFA_STRENGTH`, übrige Ligen `FC27_START`), auf diese Werte. Ergebnisse bleiben. */
-function applyFc27(d) {
-  const active = { ...d.active };
-  [...LEAGUE_IDS, ...Object.keys(FC27_OTHER)].forEach((id) => {
-    const s = d.active[id];
-    if (!s) return;
-    const tab = FC27_OTHER[id] ? FC27_START : FIFA_STRENGTH;
-    const squads = s.squads.map((q, i) => (tab[s.teams[i]] != null ? scaleSquadTo(q, tab[s.teams[i]]) : q));
-    active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
-  });
-  return { ...d, active };
-}
-
 /**
  * Neue Stärken auf Knopfdruck: jeder Kader der genannten Ligen ändert sich um höchstens ±DRIFT_MAX. Beim Saisonwechsel
  * bleiben die Stärken unverändert, bis dieser Knopf gedrückt wird. Für Deutschland (`mitDe`) zählen auch der
@@ -11984,6 +11975,15 @@ div.lr-name { display: flex; align-items: center; }
 .lr-hist-n { display: inline-flex; align-items: center; }
 .lr-home-card { margin-bottom: 16px; }
 .lr-live-card { margin-bottom: 16px; }
+.lr-start-group { margin-bottom: 18px; }
+.lr-start-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.lr-start-btn { width: 100%; min-height: 88px; border-radius: 14px; border: 2px solid var(--accent); background: var(--accent-tint); color: var(--chalk); font: inherit; font-size: 22px; font-weight: 700; cursor: pointer; }
+.lr-start-btn:hover { background: var(--accent); color: #10190F; }
+@media (max-width: 560px) { .lr-start-row { grid-template-columns: minmax(0, 1fr); } .lr-start-btn { min-height: 62px; font-size: 19px; } }
+.lr-more { position: relative; display: inline-block; }
+.lr-more > summary { list-style: none; cursor: pointer; }
+.lr-more > summary::-webkit-details-marker { display: none; }
+.lr-more-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column; gap: 6px; min-width: 180px; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
 .lr-full { position: fixed; inset: 0; z-index: 90; background: var(--bg); color: var(--chalk); display: flex; flex-direction: column; overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .lr-full-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 2px solid var(--accent); position: sticky; top: 0; background: var(--bg); z-index: 2; }
 .lr-full-bar h2 { margin: 0; font-size: 20px; }
@@ -12948,7 +12948,8 @@ export default function Tabellenrechner() {
   const [data, setData] = useState(null);
   const allLogos = useMemo(() => ({ ...DEFAULT_LOGOS, ...((data && data.logos) || {}) }), [data && data.logos]);
   const [ready, setReady] = useState(false);
-  const [tab, setTab] = useState("bl1");
+  /* Beim Öffnen erscheint die Startseite; mit „#liga“ in der Adresse geht es direkt zum letzten Stand. */
+  const [tab, setTab] = useState(() => (window.location.hash === "#liga" ? "bl1" : "start"));
   const [section, setSection] = useState("de");
   const [md, setMd] = useState(ZERO_MD);
   const [cupRound, setCupRound] = useState(0);
@@ -12979,10 +12980,11 @@ export default function Tabellenrechner() {
       if (s && ui) {
         // Nur übernehmen, was zum gespeicherten Stand passt.
         const sec = SECTION_KEYS.indexOf(ui.section) >= 0 ? ui.section : "de";
-        setSection(sec);
+        const direkt = window.location.hash === "#liga";
+        if (direkt) setSection(sec);
         const okTabs = [...COUNTRY[sec].ids, "cup", COUNTRY[sec].euroTab || "euro", "top", "cal", "hist", "news", "clubs", "home", ...(sec === "de" ? ["live"] : []), ...(COUNTRY[sec].extraTabs || [])];
-        if (typeof ui.tab === "string" && okTabs.indexOf(ui.tab) >= 0) setTab(ui.tab);
-        else if (sec !== "de") setTab(COUNTRY[sec].first);
+        if (direkt && typeof ui.tab === "string" && okTabs.indexOf(ui.tab) >= 0) setTab(ui.tab);
+        else if (direkt && sec !== "de") setTab(COUNTRY[sec].first);
         if (ui.md && typeof ui.md === "object") setMd({ ...ZERO_MD, ...ui.md });
         if (Number.isFinite(ui.cupRound)) setCupRound(ui.cupRound);
         if (typeof ui.euSel === "string") setEuSel(ui.euSel);
@@ -13120,7 +13122,6 @@ export default function Tabellenrechner() {
     setData((d) => (d ? { ...d, active: { ...d.active, [leagueId]: fn(d.active[leagueId]) } } : d));
   }, []);
 
-  /** Stärken aller Klubs, die in EA FC 27 stehen, auf die FIFA-Werte setzen. Gibt die Anzahl zurück. */
   /** Stärke einer Mannschaft der gezeigten Liga direkt am Spieltag setzen (Kader wird entsprechend skaliert). */
   const setLeagueStrength = (i, ziel) => updateSeason(league.id, (s) => {
     const squads = [...s.squads];
@@ -13129,24 +13130,6 @@ export default function Tabellenrechner() {
     strengths[i] = squadStrength(squads[i]);
     return { ...s, squads, strengths };
   });
-
-  const applyFifa = () => {
-    let n = 0;
-    LEAGUE_IDS.forEach((id) => {
-      const s = data.active[id];
-      s.teams.forEach((t) => { if (FIFA_STRENGTH[t] != null) n++; });
-    });
-    setData((d) => {
-      const active = { ...d.active };
-      LEAGUE_IDS.forEach((id) => {
-        const s = d.active[id];
-        const squads = s.squads.map((q, i) => (FIFA_STRENGTH[s.teams[i]] != null ? scaleSquadTo(q, FIFA_STRENGTH[s.teams[i]]) : q));
-        active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
-      });
-      return { ...d, active };
-    });
-    return n;
-  };
 
   /** Stärken einer englischen oder spanischen Liga auf ihre Startwerte setzen, ohne den Spielstand zu löschen. Gibt die Anzahl zurück. */
   const applyEngStart = (id) => {
@@ -13215,23 +13198,6 @@ export default function Tabellenrechner() {
     });
   };
 
-  /** Für alle Partien mit Ergebnis, aber ohne vollständige Torschützen, nachziehen. */
-  const fillSeasonGoals = () => {
-    updateSeason(league.id, (s) => {
-      const r = { ...s.results };
-      Object.keys(r).forEach((key) => {
-        const [mi, gi] = key.split(":").map(Number);
-        const paar = fixtures[mi] && fixtures[mi][gi];
-        if (!paar) return;
-        const hg = Number(r[key].h), ag = Number(r[key].a);
-        if (!Number.isFinite(hg) || !Number.isFinite(ag)) return;
-        if (!goalsMissing(r[key].sc, hg, ag)) return;
-        r[key] = { ...r[key], sc: fillGoals(r[key].sc, s.squads[paar[0]], s.squads[paar[1]], hg, ag) };
-      });
-      return { ...s, results: r };
-    });
-  };
-
   /** Dasselbe für die laufende Pokalrunde. */
   const fillCupGoals = () => {
     editRound((r) => ({ ...r, games: r.games.map((g) => {
@@ -13294,18 +13260,32 @@ export default function Tabellenrechner() {
 
   /** Eigener Liveticker im Vollbild: gemerkten Stand öffnen oder mit den vorhandenen Ergebnissen anlegen. */
   const tickerKey = (leagueId, label, m, seed) => `${leagueId}|${label}|${m}|${seed}`;
-  const openTicker = () => {
-    const key = tickerKey(league.id, season.label, mdIdx, season.seed);
+  const openTicker = (leagueId, m) => {
+    const liga = data.active[leagueId];
+    const paare = makeFixtures(liga.teams.length, liga.seed)[m];
+    const key = tickerKey(leagueId, liga.label, m, liga.seed);
     if (!(data.tickers || {})[key]) {
       const games = {};
-      currentMd.forEach(([h, a], gi) => {
-        const r = parsedResult(season.results, mdIdx, gi);
-        const raw = season.results[`${mdIdx}:${gi}`];
-        games[gi] = r ? { h: r[0], a: r[1], sc: Array.isArray(raw.sc) ? fillGoals(raw.sc, season.squads[h], season.squads[a], r[0], r[1]).map((x) => ({ ...x, p: x.p || "", m: x.m || 1 })) : fillGoals([], season.squads[h], season.squads[a], r[0], r[1]) } : { h: 0, a: 0, sc: [] };
+      paare.forEach(([h, a], gi) => {
+        const r = parsedResult(liga.results, m, gi);
+        const raw = liga.results[`${m}:${gi}`];
+        games[gi] = r ? { h: r[0], a: r[1], sc: fillGoals(Array.isArray(raw.sc) ? raw.sc : [], liga.squads[h], liga.squads[a], r[0], r[1]).map((x) => ({ ...x, p: x.p || "", m: x.m || 1 })) } : { h: 0, a: 0, sc: [] };
       });
       setData((d) => ({ ...d, tickers: { ...(d.tickers || {}), [key]: { phase: "vor", base: 0, since: null, games } } }));
     }
-    setTickerAt({ key, leagueId: league.id, md: mdIdx });
+    setTickerAt({ key, leagueId, md: m });
+  };
+  /** Erster Spieltag mit offenem Spiel (sonst der letzte). */
+  const nextMatchday = (leagueId) => {
+    const liga = data.active[leagueId];
+    const fx = makeFixtures(liga.teams.length, liga.seed);
+    const i = fx.findIndex((runde, m) => runde.some((_, gi) => !parsedResult(liga.results, m, gi)));
+    return i < 0 ? fx.length - 1 : i;
+  };
+  const goLeague = (leagueId) => {
+    setSection("de");
+    setMd((x) => ({ ...x, [leagueId]: nextMatchday(leagueId) }));
+    setTab(leagueId);
   };
   const changeTicker = (key, fn) => setData((d) => (d.tickers && d.tickers[key] ? { ...d, tickers: { ...d.tickers, [key]: fn(d.tickers[key]) } } : d));
   const dropTicker = (d, key) => { const t = { ...(d.tickers || {}) }; delete t[key]; return t; };
@@ -13322,26 +13302,6 @@ export default function Tabellenrechner() {
       return { ...d, active: { ...d.active, [at.leagueId]: { ...s, results } }, tickers: dropTicker(d, at.key) };
     });
     setTickerAt(null);
-  };
-
-  /** Alle offenen Spiele des Spieltags vorab auswürfeln und als Liveticker abspielen. */
-  const startLive = () => {
-    const games = [];
-    currentMd.forEach(([h, a], gi) => {
-      if (parsedResult(season.results, mdIdx, gi)) return;
-      const [hg, ag] = simulateMatch(season.strengths[h], season.strengths[a], false, drawShare, surprise,
-        formationTilt(season.squads[h].f), formationTilt(season.squads[a].f));
-      games.push({ gi, h, a, hg, ag, sc: liveGoals(makeGoals(season.squads[h], season.squads[a], hg, ag), hg, ag) });
-    });
-    if (games.length) setModal({ type: "live", games, mdIdx, leagueId: league.id });
-  };
-
-  const clearMatchday = () => {
-    updateSeason(league.id, (s) => {
-      const r = { ...s.results };
-      currentMd.forEach((_, gi) => delete r[`${mdIdx}:${gi}`]);
-      return { ...s, results: r };
-    });
   };
 
   const simulateMatchday = (which) => {
@@ -13825,8 +13785,7 @@ export default function Tabellenrechner() {
                 title={`Stand vor „${savePoint.label}“ wiederherstellen`}>↩ Rückgängig: {savePoint.label}</button>}
               {section !== "nt" && <button className="lr-btn lr-btn-sm" id="sync-open" onClick={() => setModal({ type: "sync" })}
                 title="Alle Ligen außer den deutschen im Hintergrund auf den Spieltag der Bundesliga bringen">Ligen angleichen{data.syncOthers ? " ✓" : ""}</button>}
-              {section !== "nt" && <button className="lr-btn lr-btn-sm" id="fc27-open" onClick={() => setModal({ type: "fc27" })}
-                title="Stärken aller Ligen auf die Werte von EA FC 27 setzen">EA FC 27</button>}
+
               {section !== "nt" && <button className="lr-btn lr-btn-sm" id="newstr-open" onClick={() => setModal({ type: "newstr" })}
                 title="Neue Stärken für alle Klubs dieses Abschnitts bestimmen (höchstens ±5)">Neue Stärken</button>}
               {section !== "nt" && <button className="lr-btn lr-btn-sm" id="everything-open" onClick={() => setModal({ type: "everything" })}
@@ -13863,6 +13822,8 @@ export default function Tabellenrechner() {
             </div>
           )}
           <nav className="lr-tabs">
+            {section === "de" && <button className="lr-tab" data-on={tab === "start" ? "1" : "0"} id="tab-start"
+              style={tab === "start" ? accentVars("#6FCF97") : undefined} onClick={() => setTab("start")}>Start</button>}
             {section === "cu" ? (
               <>
                 {COUNTRY.cu.leagues.map((l) => (
@@ -14028,18 +13989,18 @@ export default function Tabellenrechner() {
               </select>
             </label>
             <button className="lr-btn lr-btn-sm" onClick={() => simulateMatchday("one")}>Spieltag simulieren</button>
-            <button className="lr-btn lr-btn-sm" id="mdreport-open" onClick={() => setModal({ type: "mdreport", leagueId: league.id, md: mdIdx })}
-              disabled={!currentMd.some((_, gi) => parsedResult(season.results, mdIdx, gi))} title="Spieltagsbericht: der ganze Spieltag in Worten">Spieltagsbericht</button>
-            <button className="lr-btn lr-btn-sm" id="sim-five" onClick={() => simulateMatchday("five")}
-              title="Die nächsten fünf Spieltage auf einmal simulieren (eingetragene Ergebnisse bleiben)">5 Spieltage</button>
-            <button className="lr-btn lr-btn-sm lr-btn-p" id="ticker-open" onClick={openTicker}
+            <button className="lr-btn lr-btn-sm lr-btn-p" id="ticker-open" onClick={() => openTicker(league.id, mdIdx)}
               title="Vollbild: Tore selbst eintragen, die Tabelle läuft live mit">Liveticker</button>
-            <button className="lr-btn lr-btn-sm" id="live-open" onClick={startLive}
-              disabled={!currentMd.some((_, gi) => !parsedResult(season.results, mdIdx, gi))}
-              title="Die offenen Spiele würfeln und als Ticker abspielen (zwei Minuten)">Ticker simulieren</button>
-            <button className="lr-btn lr-btn-sm" onClick={() => simulateMatchday("all")}>Rest der Saison</button>
-            <button className="lr-btn lr-btn-sm" onClick={fillSeasonGoals}>Alle Torschützen auslosen</button>
-            <button className="lr-btn lr-btn-sm" onClick={clearMatchday}>Leeren</button>
+            <details className="lr-more" id="more-menu">
+              <summary className="lr-btn lr-btn-sm">Mehr ▾</summary>
+              <div className="lr-more-list" onClick={(e) => { if (e.target.closest("button")) e.currentTarget.parentElement.removeAttribute("open"); }}>
+                <button className="lr-btn lr-btn-sm" id="mdreport-open" onClick={() => setModal({ type: "mdreport", leagueId: league.id, md: mdIdx })}
+                  disabled={!currentMd.some((_, gi) => parsedResult(season.results, mdIdx, gi))} title="Spieltagsbericht: der ganze Spieltag in Worten">Spieltagsbericht</button>
+                <button className="lr-btn lr-btn-sm" id="sim-five" onClick={() => simulateMatchday("five")}
+                  title="Die nächsten fünf Spieltage auf einmal simulieren (eingetragene Ergebnisse bleiben)">5 Spieltage</button>
+                <button className="lr-btn lr-btn-sm" id="sim-rest" onClick={() => simulateMatchday("all")}>Rest der Saison</button>
+              </div>
+            </details>
           </div>
 
           <div className="lr-dots">
@@ -14130,6 +14091,10 @@ export default function Tabellenrechner() {
       {tab === "tourn" && section === "nt" && <TournamentTab data={data} setData={setData} />}
       {tab === "nations" && section === "nt" && <NationsTab data={data} setData={setData} />}
       {tab === "live" && section === "de" && <LiveTables />}
+      {tab === "start" && <StartPage
+        onTicker={(liga) => { goLeague(liga); openTicker(liga, nextMatchday(liga)); }}
+        onTable={goLeague}
+        onHome={() => { setSection("de"); setTab("home"); }} />}
       {tab === "home" && <HomeTab data={data} setData={setData} />}
       {tab === "news" && <NewsTab data={data} section={section} onNew={(d) => setEditor(d)} />}
       {tab === "clubs" && <ClubsTab data={data} section={section} />}
@@ -14411,7 +14376,7 @@ export default function Tabellenrechner() {
 
       {modal && modal.type === "teams" && season && (
         <TeamsModal season={season} leagueName={league.name} onClose={() => setModal(null)}
-          leagueId={league.id} logos={allLogos} onLogo={setLogo} onFifa={START_IDS.indexOf(league.id) >= 0 ? () => applyEngStart(league.id) : applyFifa}
+          leagueId={league.id} logos={allLogos} onLogo={setLogo} onFifa={START_IDS.indexOf(league.id) >= 0 ? () => applyEngStart(league.id) : null}
           onStrength={(i, ziel) => updateSeason(league.id, (s) => {
             const squads = [...s.squads];
             const strengths = [...s.strengths];
@@ -14596,18 +14561,6 @@ export default function Tabellenrechner() {
           onDiscard={() => { setData((d) => ({ ...d, tickers: dropTicker(d, tickerAt.key) })); setTickerAt(null); }} />
       )}
 
-      {modal && modal.type === "live" && season && (
-        <LiveTicker games={modal.games} season={season} fixtures={fixtures} mdIdx={modal.mdIdx}
-          onClose={() => setModal(null)}
-          onFinish={() => {
-            updateSeason(modal.leagueId, (s) => {
-              const r = { ...s.results };
-              modal.games.forEach((g) => { r[`${modal.mdIdx}:${g.gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc }; });
-              return { ...s, results: r };
-            });
-            setModal(null);
-          }} />
-      )}
 
       {modal && modal.type === "goals" && currentMd[modal.gi] && (
         <GoalsModal
@@ -14794,21 +14747,6 @@ export default function Tabellenrechner() {
         </Modal>
       )}
 
-      {modal && modal.type === "fc27" && (
-        <Modal onClose={() => setModal(null)}>
-          <h2>Stärken wie in EA FC 27</h2>
-          <p>
-            Setzt die Stärke jedes Klubs auf den Wert aus EA FC 27 (Team-Overall, je Liga auf die Stärkespanne der Liga umgerechnet). Das gilt für
-            alle Ligen, zu denen EA Werte kennt: Bundesliga bis 3. Liga, England (4 Ligen), La Liga und Segunda, Serie A und B, Ligue 1 und 2,
-            Eredivisie, Primeira Liga, Süper Lig, Belgien, Österreich, Schweiz, Schottland und Dänemark. Alle anderen Klubs behalten ihre Stärke.
-            Ergebnisse, Tabellen und Historie bleiben; der Kader wird auf die neue Stärke skaliert.
-          </p>
-          <div className="lr-modal-foot">
-            <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
-            <button className="lr-btn lr-btn-p" id="fc27-go" onClick={() => { makePoint("EA FC 27"); setData((d) => applyFc27(d)); setModal(null); }}>Stärken setzen</button>
-          </div>
-        </Modal>
-      )}
 
       {modal && modal.type === "newstr" && (
         <Modal onClose={() => setModal(null)}>
@@ -14962,25 +14900,27 @@ function TeamsModal({ season, leagueId, leagueName, onClose, onSave, onSquad, lo
         Namen, Positionen und Einzelstärken. Namen der Vereine zu ändern ist gefahrlos,
         Spielplan und Ergebnisse hängen an der Position in der Liste.
       </p>
+      {onFifa && (
       <div className="lr-bulk lr-fifa">
         {fifaStep === 0 && (
           <button type="button" className="lr-btn lr-btn-sm" id="fifa-start" onClick={() => { setFifaStep(1); setFifaMsg(""); }}>
-            {START_IDS.indexOf(leagueId) >= 0 ? `Startstärken setzen (${LEAGUE_BY_ID[leagueId].range[0]}–${LEAGUE_BY_ID[leagueId].range[1]})` : "Stärken nach EA FC 27 setzen"}
+            Startstärken setzen ({LEAGUE_BY_ID[leagueId].range[0]}–{LEAGUE_BY_ID[leagueId].range[1]})
           </button>
         )}
         {fifaStep === 1 && (
           <>
             <button type="button" className="lr-btn lr-btn-sm lr-btn-p" id="fifa-ok"
-              onClick={() => { const n = onFifa(); setFifaStep(0); setFifaMsg(START_IDS.indexOf(leagueId) >= 0 ? `${n} Klubs auf ihre Startstärke gesetzt.` : `${n} Klubs auf ihre FIFA-Stärke gesetzt.`); }}>
+              onClick={() => { const n = onFifa(); setFifaStep(0); setFifaMsg(`${n} Klubs auf ihre Startstärke gesetzt.`); }}>
               Ja, Stärken überschreiben
             </button>
             <button type="button" className="lr-btn lr-btn-sm" onClick={() => setFifaStep(0)}>Abbrechen</button>
           </>
         )}
         <span className="lr-bulk-hint">
-          {fifaMsg || (START_IDS.indexOf(leagueId) >= 0 ? `Setzt alle Klubs dieser Liga auf ihre Startstärken zwischen ${LEAGUE_BY_ID[leagueId].range[0]} und ${LEAGUE_BY_ID[leagueId].range[1]} zurück. Ergebnisse und Historie bleiben erhalten.` : "Gilt für Bundesliga, 2. Bundesliga und 3. Liga: Jeder Klub bekommt die Stärke, die seinem FIFA-Wert entspricht, die Abstände bleiben wie bei FIFA. Klubs der 4. und 5. Liga bleiben unverändert. Eigene Stärken und Kaderwerte dieser Klubs werden überschrieben.")}
+          {fifaMsg || `Setzt alle Klubs dieser Liga auf ihre Startstärken zwischen ${LEAGUE_BY_ID[leagueId].range[0]} und ${LEAGUE_BY_ID[leagueId].range[1]} zurück. Ergebnisse und Historie bleiben erhalten.`}
         </span>
       </div>
+      )}
       <div className="lr-bulk" onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); bulk(e.dataTransfer && e.dataTransfer.files); }}>
         <label className="lr-btn lr-btn-sm lr-bulk-btn">
@@ -20792,9 +20732,6 @@ function Match3D({ spec, onClose }) {
 
 /* ---------------- Liveticker ---------------- */
 
-/** Ein Spiel dauert im Ticker zwei Minuten Echtzeit (= 90 Spielminuten). */
-const LIVE_SECONDS = 120;
-
 /** Fehlende Torschützen mit Minute auffüllen, damit der Ticker immer zum Endstand passt. */
 function liveGoals(sc, hg, ag) {
   const out = (sc || []).map((g) => ({ ...g, m: g.m || 1 + Math.floor(Math.random() * 90) }));
@@ -20802,122 +20739,6 @@ function liveGoals(sc, hg, ag) {
     for (let k = out.filter((g) => g.t === t).length; k < n; k++) out.push({ t, p: "", m: 1 + Math.floor(Math.random() * 90) });
   });
   return out.sort((x, y) => x.m - y.m);
-}
-
-function LiveTicker({ games, season, fixtures, mdIdx, onClose, onFinish }) {
-  const [elapsed, setElapsed] = useState(0);
-  const [running, setRunning] = useState(false);
-  const last = useRef(0);
-
-  useEffect(() => {
-    if (!running) return undefined;
-    last.current = Date.now();
-    const id = setInterval(() => {
-      const now = Date.now();
-      const dt = (now - last.current) / 1000;
-      last.current = now;
-      setElapsed((e) => Math.min(LIVE_SECONDS, e + dt));
-    }, 200);
-    return () => clearInterval(id);
-  }, [running]);
-
-  const done = elapsed >= LIVE_SECONDS;
-  useEffect(() => { if (done) setRunning(false); }, [done]);
-  const minute = done ? 90 : Math.floor((elapsed / LIVE_SECONDS) * 90);
-
-  // Torfolge je Spiel mit laufendem Zwischenstand.
-  const events = useMemo(() => games.flatMap((g, gi) => {
-    let h = 0, a = 0;
-    return [...g.sc].sort((x, y) => x.m - y.m).map((e) => {
-      if (e.t === "h") h++; else a++;
-      return { m: e.m, gi, e, score: `${h}:${a}` };
-    });
-  }).sort((x, y) => x.m - y.m), [games]);
-
-  const stand = (gi) => {
-    const sofar = events.filter((x) => x.gi === gi && x.m <= minute);
-    const h = sofar.filter((x) => x.e.t === "h").length;
-    return { h, a: sofar.length - h };
-  };
-
-  const res = { ...season.results };
-  if (minute >= 1) games.forEach((g, gi) => { const st = stand(gi); res[`${mdIdx}:${g.gi}`] = { h: String(st.h), a: String(st.a) }; });
-  const rows = computeTable(season.teams, fixtures, res);
-  const shown = events.filter((x) => x.m <= minute).reverse();
-  const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
-
-  return (
-    <Modal onClose={elapsed > 0 && !done ? () => {} : onClose}>
-      <div className="lr-live">
-        <h2>Liveticker — {mdIdx + 1}. Spieltag</h2>
-        <p>
-          Alle offenen Spiele laufen gleichzeitig, ein Spiel dauert zwei Minuten. Die Ergebnisse
-          werden erst gespeichert, wenn du sie am Ende übernimmst.
-        </p>
-        <div className="lr-live-bar">
-          <span className="lr-live-min" id="live-min">{done ? "Abpfiff" : `${minute}. Minute`}</span>
-          <div className="lr-live-track"><div style={{ width: `${(elapsed / LIVE_SECONDS) * 100}%` }} /></div>
-          <span className="lr-status">{clock(elapsed)} / {clock(LIVE_SECONDS)}</span>
-        </div>
-        <div className="lr-live-grid">
-          <div>
-            <div className="lr-pl-sec"><span>Spiele</span></div>
-            {games.map((g, gi) => {
-              const st = stand(gi);
-              const treffer = events.some((x) => x.gi === gi && x.m <= minute && x.m > minute - 3);
-              return (
-                <div className="lr-live-game" key={g.gi} data-goal={treffer && !done ? "1" : "0"}>
-                  <span className="lr-live-t r"><span>{season.teams[g.h]}</span><Logo name={season.teams[g.h]} /></span>
-                  <b className="lr-live-sc">{minute < 1 ? "–" : `${st.h}:${st.a}`}</b>
-                  <span className="lr-live-t"><Logo name={season.teams[g.a]} /><span>{season.teams[g.a]}</span></span>
-                </div>
-              );
-            })}
-            <div className="lr-pl-sec" style={{ marginTop: 14 }}><span>Torfolge</span></div>
-            <div className="lr-live-feed" id="live-feed">
-              {!shown.length && <p className="lr-empty">Noch kein Tor gefallen.</p>}
-              {shown.map((x, i) => (
-                <div key={i} className="lr-live-ev">
-                  <b>{x.m}'</b>
-                  <span>Tor {season.teams[x.e.t === "h" ? games[x.gi].h : games[x.gi].a]}{x.e.p ? ` — ${x.e.p}` : ""}</span>
-                  <small>{season.teams[games[x.gi].h]} {x.score} {season.teams[games[x.gi].a]}</small>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="lr-pl-sec"><span>Tabelle live</span></div>
-            <table className="lr-live-tab">
-              <thead><tr><th>#</th><th>Mannschaft</th><th>Sp</th><th>Diff</th><th>Pkt</th></tr></thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={r.name}>
-                    <td>{i + 1}</td>
-                    <td><Logo name={r.name} />{r.name}</td>
-                    <td>{r.sp}</td>
-                    <td>{r.diff > 0 ? `+${r.diff}` : r.diff}</td>
-                    <td><b>{r.pkt}</b></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <div className="lr-modal-foot">
-          <button className="lr-btn" onClick={onClose}>Abbrechen</button>
-          {!done && (
-            <button className="lr-btn" id="live-skip" onClick={() => { setElapsed(LIVE_SECONDS); setRunning(false); }}>Sofort beenden</button>
-          )}
-          {!done && (
-            <button className="lr-btn lr-btn-p" id="live-start" onClick={() => setRunning((r) => !r)}>
-              {running ? "Pause" : elapsed > 0 ? "Weiter" : "Anpfiff"}
-            </button>
-          )}
-          {done && <button className="lr-btn lr-btn-p" id="live-take" onClick={onFinish}>Ergebnisse übernehmen</button>}
-        </div>
-      </div>
-    </Modal>
-  );
 }
 
 /* ---------------- Eigener Liveticker im Vollbild ---------------- */
@@ -21308,6 +21129,31 @@ function LiveTables() {
           </section>
         );
       })}
+    </div>
+  );
+}
+
+/* ---------------- Startseite ---------------- */
+
+function StartPage({ onTicker, onTable, onHome }) {
+  const ligen = [["bl1", "Bundesliga"], ["bl2", "2. Bundesliga"], ["bl3", "3. Liga"]];
+  const gruppe = (titel, id, fn) => (
+    <section className="lr-start-group">
+      <h2 className="lr-sec-h">{titel}</h2>
+      <div className="lr-start-row">
+        {ligen.map(([liga, name]) => (
+          <button key={liga} className="lr-start-btn" id={`${id}-${liga}`} style={accentVars(LEAGUE_BY_ID[liga].accent)} onClick={() => fn(liga)}>{name}</button>
+        ))}
+      </div>
+    </section>
+  );
+  return (
+    <div className="lr-wrap" id="start-page">
+      {gruppe("Liveticker", "start-ticker", onTicker)}
+      {gruppe("Tabelle", "start-table", onTable)}
+      <section className="lr-start-group">
+        <button className="lr-start-btn" id="start-home" style={accentVars("#E8C23C")} onClick={onHome}>★ Mein Verein</button>
+      </section>
     </div>
   );
 }

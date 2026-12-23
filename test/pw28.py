@@ -15,7 +15,7 @@ with sync_playwright() as p:
     pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page()
     js = []
     pg.on("pageerror", lambda e: js.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     # --- Liga: offenes Spiel ---
     ok(pg.locator(".lr-3d").count() == 9, f"Bundesliga: 3D-Knopf bei allen {pg.locator('.lr-3d').count()} Spielen")
     pg.locator(".lr-3d").first.click(); pg.wait_for_selector("#m3-canvas")

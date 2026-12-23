@@ -13,9 +13,9 @@ def tabs(pg):
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 1300, "height": 900}); pg = ctx.new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     de_tabs = tabs(pg)
-    ok(de_tabs[0] == "Bundesliga" and "DFB-Pokal" in de_tabs and "Europa" in de_tabs, f"Deutschland: {de_tabs}")
+    ok(de_tabs[0] == "Start" and de_tabs[1] == "Bundesliga" and "DFB-Pokal" in de_tabs and "Europa" in de_tabs, f"Deutschland: {de_tabs}")
     pg.locator("#sec-en").click(); pg.wait_for_timeout(300)
     en_tabs = tabs(pg)
     ok(en_tabs[0] == "Premier League" and en_tabs[1:] == ["Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"], f"England: {en_tabs}")
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     ok(not (set(allnames) & de_names), "keine Spieler in England und Deutschland gleichzeitig")
     ok(max(pl["strengths"]) == 94 and min(pl["strengths"]) == 74, f"Stärken {min(pl['strengths'])}–{max(pl['strengths'])} (soll 74–94)")
     # Torjäger England
-    pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(900)
+    pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(900)
     pg.locator(".lr-tab", has_text="Torjäger").click(); pg.wait_for_timeout(300)
     heads = [h.strip() for h in pg.locator(".lr-top-h b").all_inner_texts()]
     ok(heads == ["Premier League", "Championship", "League One", "League Two", "FA Cup"], f"Torjäger England zeigt nur: {heads}")

@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 img="/mnt/user-data/attachments/ee8c3cea-868f-559b-99f4-b5534cd62ae6/09db1cf0-image.webp"
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={"width":1200,"height":900}).new_page()
-    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html")
+    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga")
     pg.wait_for_selector(".lr-tab"); pg.get_by_text("Mannschaften & Kader").first.click()
     with pg.expect_file_chooser(timeout=3000) as fc:
         pg.locator(".lr-logo-pick").first.click()

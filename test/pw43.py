@@ -13,7 +13,7 @@ IDS = {"pl": (38, 20), "ch": (46, 24), "ll": (38, 20), "sa": (38, 20), "fl1": (3
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1400, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(700)
     d = state(pg)
     ok(all(d["active"][i]["seed"] < 0 and len(d["active"][i]["kicks"]) == n for i, (n, _) in IDS.items()), "alle 17 weiteren Ligen starten mit echtem Spielplan")

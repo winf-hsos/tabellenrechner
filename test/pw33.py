@@ -10,7 +10,7 @@ def state(pg): return json.loads(pg.evaluate("() => localStorage.getItem('ligare
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ins = pg.locator("input.lr-str-set")
     ok(ins.count() == 18, f"18 Stärkefelder am Spieltag ({ins.count()})")
     ins.nth(0).click(); pg.keyboard.type("77"); pg.keyboard.press("Enter")

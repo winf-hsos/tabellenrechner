@@ -14,11 +14,11 @@ with sync_playwright() as p:
     pg = ctx.new_page()
     js = []
     pg.on("pageerror", lambda e: js.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
     ok("Nachrichten" in tabs and "Vereine" in tabs, f"neue Tabs: {tabs}")
     # --- Tabellenansichten ---
-    pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(900)
+    pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(900)
     def tab_rows():
         return [[c.strip() for c in r.locator("td").all_inner_texts()] for r in pg.locator(".lr-tbl tbody tr").all()]
     pg.locator("#tbl-all").click(); allr = {r[1].split("\n")[0]: r for r in tab_rows()}

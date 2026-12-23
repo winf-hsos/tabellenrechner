@@ -1,7 +1,7 @@
 import os
 from playwright.sync_api import sync_playwright
 import re
-URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html"
+URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga"
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={"width":1300,"height":900}).new_page()
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -39,7 +39,7 @@ with sync_playwright() as p:
     # ---- alle Ligen durchspielen
     for name in ["Bundesliga","2. Bundesliga","3. Liga"]:
         pg.locator(".lr-tab", has_text=re.compile("^"+re.escape(name)+"$")).click()
-        pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(200)
+        pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(200)
     pg.locator(".lr-tab", has_text=re.compile("^Bundesliga$")).click()
     top=[pg.locator(".lr-tbl tbody tr").nth(i).locator("td.name").inner_text().strip() for i in range(8)]
     print("Bundesliga Top 8:", top)

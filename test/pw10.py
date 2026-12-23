@@ -1,7 +1,7 @@
 import os
 from playwright.sync_api import sync_playwright
 import re
-URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html"
+URL="file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga"
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={"width":1300,"height":1000}).new_page()
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)))

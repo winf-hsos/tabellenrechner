@@ -13,7 +13,7 @@ ALL = ("bl1", "bl2", "bl3", "pl", "ll", "sa", "fl1", "nl1")
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); d0 = state(pg)
     names0 = sorted(p["n"] for id in ALL for q in d0["active"][id]["squads"] for p in q["p"])
     sizes0 = [len(q["p"]) for q in d0["active"]["bl1"]["squads"]]
