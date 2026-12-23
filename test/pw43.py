@@ -31,7 +31,7 @@ with sync_playwright() as p:
     for i, (n, t) in IDS.items():
         r = d["active"][i]["results"]
         ok(len(r) >= 70, f"{i}: {len(r)} echte Ergebnisse geladen")
-    ok(len(d["active"]["pl"]["results"]) == 100 and len(d["active"]["fl1"]["results"]) == 90, "Anzahl gespielter Partien wie in der Quelle (PL 100, Ligue 1 90)")
+    ok(len(d["active"]["pl"]["results"]) == 160 and len(d["active"]["fl1"]["results"]) == 126, "Anzahl gespielter Partien wie in der Quelle (PL 160, Ligue 1 126)")
     ok(len(d["active"]["bl1"]["results"]) >= 80, "auch die Bundesliga neu geladen")
     ok("FC Arsenal" in pg.locator("body").inner_text(), "Premier-League-Seite zeigt Tabelle und Spiele")
     # Ligue 1: jede Paarung genau einmal als Hin- und Rückspiel (Quellenfehler Rennes–PSG korrigiert)
