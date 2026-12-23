@@ -13,6 +13,11 @@ def ok(c, msg):
 def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
 def fixture_count(n): return (n - 1) * 2
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page()
@@ -24,7 +29,7 @@ with sync_playwright() as p:
         key = c["key"]; name = c["name"]
         pg.locator("#sec-more").select_option(key); pg.wait_for_timeout(300)
         tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
-        want = [l["name"] for l in c["leagues"]] + [c["cup"]["name"], "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"]
+        want = [l["name"] for l in c["leagues"]] + [c["cup"]["name"], "Europa", "Torjäger", "Kalender", "★ Mein Verein", "Nachrichten", "Vereine", "Historie"]
         ok(tabs == want, f"{name}: Tabs {tabs}")
         for lg in c["leagues"]:
             pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.wait_for_timeout(250)
@@ -75,7 +80,7 @@ with sync_playwright() as p:
         ok(len(hist) == 1 and hist[0]["winner"] == champ, f"{name}: Pokal in der Historie, Sieger {champ}")
         # Saisonabschluss mit Auf- und Abstieg
         for lg in c["leagues"]:
-            pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(500)
+            pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(500)
         pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)
         pg.get_by_role("button", name="Alle Ligen des Landes mit Auf- und Abstieg").click(); pg.wait_for_timeout(1000)
         d2 = state(pg); nach = d2["active"]

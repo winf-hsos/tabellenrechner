@@ -9,6 +9,11 @@ def ok(c, m):
 RL = ["rl_n", "rl_no", "rl_w", "rl_sw", "rl_by"]
 OL = []
 def state(pg): return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 1300, "height": 900})
@@ -68,7 +73,7 @@ with sync_playwright() as p:
     pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(700)
     for t in ["Bundesliga", "2. Bundesliga", "3. Liga"]:
-        pg.locator(".lr-tabs .lr-tab", has_text=t).first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(200)
+        pg.locator(".lr-tabs .lr-tab", has_text=t).first.click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(200)
     pg.locator(".lr-tabs .lr-tab", has_text="Historie").click()
     pg.get_by_role("button", name="Alle Ligen abschließen").click(); pg.wait_for_selector("select[aria-label='Aufsteiger 1']")
     ok(pg.locator("select[aria-label^='Aufsteiger']").count() == 4, "Dialog: vier Aufsteiger-Auswahlen")

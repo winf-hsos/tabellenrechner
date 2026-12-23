@@ -8,6 +8,11 @@ def ok(c, m):
     if not c: errs.append(m)
 def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 1300, "height": 1000})
@@ -18,7 +23,7 @@ with sync_playwright() as p:
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
     ok("Nachrichten" in tabs and "Vereine" in tabs, f"neue Tabs: {tabs}")
     # --- Tabellenansichten ---
-    pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(900)
+    pg.evaluate(SIM_REST); pg.wait_for_timeout(900)
     def tab_rows():
         return [[c.strip() for c in r.locator("td").all_inner_texts()] for r in pg.locator(".lr-tbl tbody tr").all()]
     pg.locator("#tbl-all").click(); allr = {r[1].split("\n")[0]: r for r in tab_rows()}

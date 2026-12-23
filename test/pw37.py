@@ -15,6 +15,11 @@ def pick(pg, league_name, names):
         pg.fill("#picker-q", n); pg.wait_for_timeout(150)
         pg.locator(f"#picker-list input[aria-label='{n}']").first.check()
     pg.locator("#picker-add").click(); pg.wait_for_timeout(500)
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={"width": 1300, "height": 1000}); pg = ctx.new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
@@ -56,7 +61,7 @@ with sync_playwright() as p:
     ok(pg.locator(".lr-tbl tbody tr").count() == 6, "Tabelle mit 6 Mannschaften")
     ok(pg.locator(".lr-tbl .lr-logo").count() >= 6, "Logos in der Tabelle (auch das des eigenen Vereins)")
     ok("FC Testhausen" in pg.locator(".lr-tbl").inner_text(), "eigener Verein in der Tabelle")
-    pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(900)
+    pg.evaluate(SIM_REST); pg.wait_for_timeout(900)
     d = state(pg)
     ok(len(d["active"][lid]["results"]) == 30, "10 Spieltage x 3 Spiele simuliert (30)")
     pg.locator("#playall-open").click(); pg.locator("#playall-go").click(); pg.wait_for_timeout(2500)

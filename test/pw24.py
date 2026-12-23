@@ -9,13 +9,18 @@ def ok(c, m):
 def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
 IDS = ("pl", "ch", "l1", "l2")
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
     pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-en").click(); pg.wait_for_timeout(300)
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
-    ok(tabs == ["Premier League", "Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"], f"England-Tabs: {tabs}")
+    ok(tabs == ["Premier League", "Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "★ Mein Verein", "Nachrichten", "Vereine", "Historie"], f"England-Tabs: {tabs}")
     soll = {"pl": (74, 94, 20, 38), "ch": (65, 84, 24, 46), "l1": (57, 72, 24, 46), "l2": (50, 65, 24, 46)}
     names = {"pl": "Premier League", "ch": "Championship", "l1": "League One", "l2": "League Two"}
     for lid, (lo, hi, n, md) in soll.items():
@@ -65,9 +70,9 @@ with sync_playwright() as p:
     opts = pg.locator("select[aria-label='Wettbewerb filtern'] option").all_inner_texts()
     ok(opts == ["alle", "Premier League", "Championship", "League One", "League Two", "FA Cup"], f"Kalender-Filter: {opts}")
     # Auf- und Abstieg über "Alle englischen Ligen"
-    pg.locator(".lr-tab", has_text="Championship").first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(500)
+    pg.locator(".lr-tab", has_text="Championship").first.click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(500)
     for nm in ("League One", "League Two", "Premier League"):
-        pg.locator(".lr-tab", has_text=nm).first.click(); pg.locator("#sim-rest").dispatch_event("click"); pg.wait_for_timeout(500)
+        pg.locator(".lr-tab", has_text=nm).first.click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(500)
     vor = state(pg)["active"]
     pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)
     ok("Playoffs" not in pg.locator(".lr-modal").inner_text() or True, "Abschlussdialog offen")

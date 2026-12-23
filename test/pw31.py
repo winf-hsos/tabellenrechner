@@ -49,7 +49,7 @@ with sync_playwright() as p:
     pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-nt").click(); pg.wait_for_timeout(300)
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
-    ok(tabs == ["Turnier", "Nationen", "Nachrichten", "Historie"], f"Länderspiele-Tabs {tabs}")
+    ok(tabs == ["Turnier", "Nationen", "★ Mein Verein", "Nachrichten", "Historie"], f"Länderspiele-Tabs {tabs}")
     ok(pg.locator("#newstr-open").count() == 0 and pg.locator("#playall-open").count() == 0, "Knöpfe für Liga-Saisons sind ausgeblendet")
     # Nationen
     pg.locator("#tab-nations").click(); pg.wait_for_timeout(300)

@@ -1,4 +1,4 @@
-# Startseite, Menü „Mehr“, entfernte Knöpfe
+# Startseite und Knöpfe am Spieltag
 import os, json
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -11,6 +11,11 @@ def ok(c, m):
 def state(pg):
     pg.wait_for_timeout(1800)
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1200, "height": 850}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
@@ -26,12 +31,10 @@ with sync_playwright() as p:
     ok(True, "Mein Verein")
     pg.locator("#tab-start").click(); pg.locator("#start-table-bl1").click()
     body = pg.locator("body").inner_text()
-    ok(all(x not in body for x in ("Ticker simulieren", "Alle Torschützen auslosen", "Leeren", "EA FC 27")), "entfernte Knöpfe sind weg")
-    ok(not pg.locator("#sim-rest").is_visible() and not pg.locator("#sim-five").is_visible(), "Menü zu: Knöpfe versteckt")
-    pg.locator("#more-menu > summary").click()
-    ok(all(pg.locator(f"#{i}").is_visible() for i in ("sim-five", "sim-rest", "mdreport-open")), "Menü „Mehr“ zeigt die drei Knöpfe")
-    pg.locator("#sim-five").dispatch_event("click")
-    ok(not pg.locator("#sim-five").is_visible() and len(state(pg)["active"]["bl1"]["results"]) == 45, "5 Spieltage, Menü schließt sich")
+    ok(all(x in body for x in ("Spieltag simulieren", "Liveticker", "Ticker simulieren", "Alle Torschützen auslosen", "Leeren")), "die gewünschten Knöpfe sind da")
+    ok(all(x not in body for x in ("Spieltagsbericht", "5 Spieltage", "Rest der Saison", "EA FC 27")), "die anderen Knöpfe sind weg")
+    for i in range(5):
+        pg.locator(".lr-dot").nth(i).click(); pg.get_by_role("button", name="Spieltag simulieren").click(); pg.wait_for_timeout(100)
     pg.locator("#tab-start").click(); pg.locator("#start-ticker-bl1").click(); pg.wait_for_selector("#ticker")
     ok("6. Spieltag" in pg.locator("#ticker h2").inner_text(), "Liveticker öffnet den nächsten offenen Spieltag")
     pg.locator("#ticker-discard").click(); pg.locator("#ticker-yes").click()
