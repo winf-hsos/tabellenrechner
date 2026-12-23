@@ -11990,14 +11990,14 @@ div.lr-name { display: flex; align-items: center; }
 .lr-full-min { font-size: 26px; font-weight: 700; min-width: 76px; font-variant-numeric: tabular-nums; }
 .lr-full-min[data-on="1"] { color: #6FCF97; }
 .lr-full-ask { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 16px; background: var(--accent-tint); }
-.lr-full-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; padding: 12px 16px; align-items: start; }
+.lr-full-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; padding: 8px 12px; align-items: start; }
 .lr-full-game { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
-.lr-full-line { display: grid; grid-template-columns: minmax(0,1fr) auto 62px auto minmax(0,1fr); align-items: center; gap: 8px; }
+.lr-full-line { display: grid; grid-template-columns: minmax(0,1fr) auto 56px auto minmax(0,1fr); align-items: center; gap: 6px; }
 .lr-full-team { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
 .lr-full-team.r { justify-content: flex-end; text-align: right; }
-.lr-full-team span { overflow: hidden; text-overflow: ellipsis; }
+.lr-full-team span { overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; line-height: 1.15; }
 .lr-full-step { display: flex; gap: 4px; }
-.lr-full-step .lr-btn { min-width: 36px; min-height: 36px; font-size: 18px; padding: 0; }
+.lr-full-step .lr-btn { min-width: 34px; min-height: 34px; font-size: 18px; padding: 0; }
 .lr-full-score { font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .lr-full-hz { text-align: center; font-size: 12px; color: var(--muted, #9db3a6); }
 .lr-full-goals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -12007,6 +12007,12 @@ div.lr-name { display: flex; align-items: center; }
 .lr-full-goal input, .lr-full-goal select, .lr-full-bar select { background: transparent; color: var(--chalk); border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; font-size: 13px; }
 .lr-full-goal select option, .lr-full-bar select option { color: #000; }
 .lr-full-table { position: sticky; top: 66px; }
+.lr-full-table .lr-pl-sec { display: none; }
+.lr-full-table .lr-live-tab { --row: calc((100vh - 80px) / (var(--n) + 1)); width: 100%; border-collapse: collapse; font-size: clamp(13px, min(calc(var(--row) * .54), 1.75vw), 34px); }
+.lr-full-table .lr-live-tab th, .lr-full-table .lr-live-tab td { height: var(--row); padding: 0 .28em; line-height: 1.05; font-size: inherit; white-space: nowrap; }
+.lr-full-table .lr-live-tab th { font-size: .7em; }
+.lr-full-table .lr-live-tab td:nth-child(3) { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.lr-full-table .lr-live-tab td:nth-child(3) img, .lr-full-table .lr-live-tab td:nth-child(3) svg { width: 1.45em; height: 1.45em; object-fit: contain; vertical-align: middle; margin-right: .35em; }
 .lr-full-table .lr-live-tab th:nth-child(3), .lr-full-table .lr-live-tab td:nth-child(3) { text-align: left; }
 .lr-full-move { width: 14px; font-size: 10px; }
 .lr-full-move[data-dir="up"] { color: #6FCF97; }
@@ -12014,6 +12020,7 @@ div.lr-name { display: flex; align-items: center; }
 @media (max-width: 860px) {
   .lr-full-grid { grid-template-columns: minmax(0,1fr); }
   .lr-full-table { position: static; }
+  .lr-full-table .lr-live-tab { --row: 34px; font-size: clamp(13px, 3.8vw, 19px); }
 }
 @media (max-width: 560px) {
   .lr-full-line { grid-template-columns: auto auto auto; justify-content: center; }
@@ -21041,7 +21048,7 @@ function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChang
         </div>
         <div className="lr-full-table">
           <div className="lr-pl-sec"><span>Tabelle live</span></div>
-          <table className="lr-live-tab" id="ticker-table">
+          <table className="lr-live-tab" id="ticker-table" style={{ "--n": rows.length }}>
             <thead><tr><th>#</th><th></th><th>Mannschaft</th><th>Sp</th><th>Tore</th><th>Diff</th><th>Pkt</th></tr></thead>
             <tbody>
               {rows.map((r, i) => {
