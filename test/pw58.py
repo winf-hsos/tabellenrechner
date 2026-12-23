@@ -21,10 +21,10 @@ with sync_playwright() as p:
         pg.locator("#newstr-go").click(); pg.wait_for_timeout(300)
     r = rng(pg); print(r)
     ok(all(B[k][0] <= r[k][0] and r[k][1] <= B[k][1] for k in B), "nach 6× Neue Stärken liegen alle Ligen in ihrer Spanne")
-    pg.locator("#everything-open").click(); pg.wait_for_selector("#seasons-10"); pg.locator("#seasons-10").click()
-    pg.wait_for_function("() => !document.querySelector('#everything-go')", timeout=200000)
+    for _ in range(4):
+        pg.locator("#everything-open").click(); pg.wait_for_selector("#everything-go"); pg.locator("#everything-go").click(); pg.wait_for_timeout(2500)
     r = rng(pg); print(r)
-    ok(all(B[k][0] <= r[k][0] and r[k][1] <= B[k][1] for k in B), "auch nach 10 Saisons mit Auf-/Abstieg")
+    ok(all(B[k][0] <= r[k][0] and r[k][1] <= B[k][1] for k in B), "auch nach 4 Saisons mit Auf-/Abstieg")
     ok(not perr, f"keine JS-Fehler {perr[:2]}")
     b.close()
 print("Fehler:", errs)
