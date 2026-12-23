@@ -12003,9 +12003,6 @@ div.lr-name { display: flex; align-items: center; }
 .lr-full-goals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .lr-full-goal { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
 .lr-full-goal[data-side="a"] { margin-left: auto; }
-.lr-full-goal input { width: 40px; }
-.lr-full-goal input, .lr-full-goal select, .lr-full-bar select { background: transparent; color: var(--chalk); border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; font-size: 13px; }
-.lr-full-goal select option, .lr-full-bar select option { color: #000; }
 .lr-full-table { position: sticky; top: 66px; }
 .lr-full-table .lr-pl-sec { display: none; }
 .lr-full-table .lr-live-tab { --row: calc((100vh - 80px) / (var(--n) + 1)); width: 100%; border-collapse: collapse; font-size: clamp(13px, min(calc(var(--row) * .54), 1.75vw), 34px); }
@@ -13301,12 +13298,12 @@ export default function Tabellenrechner() {
     const key = tickerKey(league.id, season.label, mdIdx, season.seed);
     if (!(data.tickers || {})[key]) {
       const games = {};
-      currentMd.forEach((_, gi) => {
+      currentMd.forEach(([h, a], gi) => {
         const r = parsedResult(season.results, mdIdx, gi);
         const raw = season.results[`${mdIdx}:${gi}`];
-        games[gi] = r ? { h: r[0], a: r[1], sc: Array.isArray(raw.sc) ? raw.sc.map((x) => ({ ...x, p: x.p || "", m: x.m || 1 })) : [] } : { h: 0, a: 0, sc: [] };
+        games[gi] = r ? { h: r[0], a: r[1], sc: Array.isArray(raw.sc) ? fillGoals(raw.sc, season.squads[h], season.squads[a], r[0], r[1]).map((x) => ({ ...x, p: x.p || "", m: x.m || 1 })) : fillGoals([], season.squads[h], season.squads[a], r[0], r[1]) } : { h: 0, a: 0, sc: [] };
       });
-      setData((d) => ({ ...d, tickers: { ...(d.tickers || {}), [key]: { phase: "vor", base: 0, since: null, speed: 1, games } } }));
+      setData((d) => ({ ...d, tickers: { ...(d.tickers || {}), [key]: { phase: "vor", base: 0, since: null, games } } }));
     }
     setTickerAt({ key, leagueId: league.id, md: mdIdx });
   };
@@ -14590,7 +14587,7 @@ export default function Tabellenrechner() {
       {m3 && <Match3D spec={m3} onClose={() => setM3(null)} />}
 
       {tickerAt && (data.tickers || {})[tickerAt.key] && data.active[tickerAt.leagueId] && (
-        <ManualTicker tk={data.tickers[tickerAt.key]} leagueName={LEAGUE_BY_ID[tickerAt.leagueId].name} accent={LEAGUE_BY_ID[tickerAt.leagueId].accent}
+        <ManualTicker tk={data.tickers[tickerAt.key]} leagueId={tickerAt.leagueId} leagueName={LEAGUE_BY_ID[tickerAt.leagueId].name} accent={LEAGUE_BY_ID[tickerAt.leagueId].accent}
           season={data.active[tickerAt.leagueId]} mdIdx={tickerAt.md}
           fixtures={makeFixtures(data.active[tickerAt.leagueId].teams.length, data.active[tickerAt.leagueId].seed)}
           onChange={(fn) => changeTicker(tickerAt.key, fn)}
@@ -20927,10 +20924,10 @@ function LiveTicker({ games, season, fixtures, mdIdx, onClose, onFinish }) {
 
 const TICKER_PHASES = { vor: "Vor dem Anpfiff", h1: "1. Halbzeit", pause: "Halbzeit", h2: "2. Halbzeit" };
 
-/** Spielminute aus dem gespeicherten Stand: `base` Sekunden bis zum letzten Start, `since` Startzeit der laufenden Halbzeit, `speed` Spielsekunden je Sekunde. */
+/** Spielminute aus dem gespeicherten Stand: `base` Sekunden bis zum letzten Start, `since` Startzeit der laufenden Halbzeit (die Uhr läuft in echter Zeit). */
 function tickerMinute(tk, now) {
   if (tk.phase === "vor") return 0;
-  const sec = tk.base + (tk.since ? Math.max(0, (now - tk.since) / 1000) * (tk.speed || 1) : 0);
+  const sec = tk.base + (tk.since ? Math.max(0, (now - tk.since) / 1000) : 0);
   return Math.max(1, Math.floor(sec / 60) + 1);
 }
 
@@ -20938,7 +20935,7 @@ function tickerMinute(tk, now) {
  * Der Spieltag im Vollbild: links die Spiele mit Toren zum selbst Eintragen, rechts die Tabelle, die live mitläuft. Der Zwischenstand liegt in `data.tickers`
  * (überlebt Schließen und Neuladen); erst „Abpfiff“ schreibt die Ergebnisse in die Saison.
  */
-function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChange, onClose, onFinish, onDiscard }) {
+function ManualTicker({ tk, leagueId, leagueName, accent, season, fixtures, mdIdx, onChange, onClose, onFinish, onDiscard }) {
   const [now, setNow] = useState(() => Date.now());
   const [ask, setAsk] = useState(null);
   const box = useRef(null);
@@ -20955,6 +20952,7 @@ function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChang
   }, []);
 
   const minute = tickerMinute(tk, now);
+  const avail = useMemo(() => availBefore(season, leagueId, mdIdx), [season, leagueId, mdIdx]);
   const clock = tk.phase === "pause" ? "Halbzeit" : tk.phase === "vor" ? "–"
     : tk.phase === "h1" && minute > 45 ? `45+${minute - 45}'` : tk.phase === "h2" && minute > 90 ? `90+${minute - 90}'` : `${minute}'`;
   const games = fixtures[mdIdx].map(([h, a], gi) => ({ h, a, gi, st: tk.games[gi] || { h: 0, a: 0, sc: [] }, running: tk.phase !== "vor" || !!parsedResult(season.results, mdIdx, gi) || !!(tk.games[gi] && tk.games[gi].h + tk.games[gi].a > 0) }));
@@ -20969,19 +20967,20 @@ function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChang
   const setGame = (gi, fn) => onChange((t) => ({ ...t, games: { ...t.games, [gi]: fn(t.games[gi] || { h: 0, a: 0, sc: [] }) } }));
   const goal = (gi, side) => {
     const m = tk.phase === "pause" ? 45 : Math.min(120, tickerMinute(tk, Date.now()) || 1);
-    setGame(gi, (g) => ({ ...g, [side]: g[side] + 1, sc: [...g.sc, { t: side, p: "", m }] }));
+    const idx = fixtures[mdIdx][gi][side === "h" ? 0 : 1];
+    const squad = season.squads && season.squads[idx];
+    const p = (squad && goalScorers(squad, 1, availOutSet(avail, squad, mdIdx))[0]) || "";
+    setGame(gi, (g) => ({ ...g, [side]: g[side] + 1, sc: [...g.sc, { t: side, p, m }] }));
   };
   const unGoal = (gi, side) => setGame(gi, (g) => {
     if (g[side] <= 0) return g;
     const i = g.sc.map((x) => x.t).lastIndexOf(side);
     return { ...g, [side]: g[side] - 1, sc: i >= 0 ? g.sc.filter((_, k) => k !== i) : g.sc };
   });
-  const setScorer = (gi, i, key, val) => setGame(gi, (g) => ({ ...g, sc: g.sc.map((x, k) => (k === i ? { ...x, [key]: val } : x)) }));
-
   const kickOff = () => onChange((t) => ({ ...t, phase: "h1", base: 0, since: Date.now() }));
   const halfTime = () => onChange((t) => ({ ...t, phase: "pause", base: 45 * 60, since: null, games: Object.fromEntries(games.map((g) => [g.gi, { ...g.st, hz: `${g.st.h}:${g.st.a}` }])) }));
   const second = () => onChange((t) => ({ ...t, phase: "h2", base: 45 * 60, since: Date.now() }));
-  const speed = (v) => onChange((t) => ({ ...t, base: t.since ? t.base + Math.max(0, (Date.now() - t.since) / 1000) * (t.speed || 1) : t.base, since: t.since ? Date.now() : null, speed: v }));
+
 
   return (
     <div className="lr-full" id="ticker" ref={box} style={accentVars(accent)} role="dialog" aria-label="Liveticker">
@@ -20993,9 +20992,6 @@ function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChang
         {tk.phase === "h1" && <button className="lr-btn lr-btn-p" id="ticker-half" onClick={halfTime}>Halbzeit</button>}
         {tk.phase === "pause" && <button className="lr-btn lr-btn-p" id="ticker-second" onClick={second}>2. Halbzeit anpfeifen</button>}
         {tk.phase === "h2" && <button className="lr-btn lr-btn-p" id="ticker-end" onClick={() => setAsk("end")}>Abpfiff</button>}
-        <label className="lr-hint">Uhr <select id="ticker-speed" value={tk.speed || 1} onChange={(e) => speed(Number(e.target.value))}>
-          <option value={1}>echte Zeit</option><option value={10}>10× schneller</option><option value={60}>1 Sek. = 1 Min.</option>
-        </select></label>
         <div className="lr-spacer" />
         <button className="lr-btn lr-btn-sm" id="ticker-discard" onClick={() => setAsk("discard")}>Verwerfen</button>
         <button className="lr-btn lr-btn-sm" id="ticker-close" onClick={onClose}>Schließen</button>
@@ -21012,7 +21008,6 @@ function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChang
           {games.map((g) => {
             const home = season.teams[g.h];
             const away = season.teams[g.a];
-            const side = (t, idx) => (season.squads && season.squads[idx] ? playersOf(season.squads[idx]) : []);
             return (
               <div className="lr-full-game" key={g.gi} data-gi={g.gi}>
                 <div className="lr-full-line">
@@ -21032,13 +21027,7 @@ function ManualTicker({ tk, leagueName, accent, season, fixtures, mdIdx, onChang
                 {g.st.sc.length > 0 && (
                   <div className="lr-full-goals">
                     {g.st.sc.map((x, i) => (
-                      <span key={i} className="lr-full-goal" data-side={x.t}>
-                        <input aria-label="Minute" inputMode="numeric" value={x.m} onChange={(e) => setScorer(g.gi, i, "m", Math.max(1, Math.min(120, parseInt(e.target.value, 10) || 1)))} />'
-                        <select aria-label="Torschütze" value={x.p} onChange={(e) => setScorer(g.gi, i, "p", e.target.value)}>
-                          <option value="">{x.t === "h" ? home : away}: Torschütze?</option>
-                          {side(x.t, x.t === "h" ? g.h : g.a).map((pl) => <option key={pl.n} value={pl.n}>{pl.n}</option>)}
-                        </select>
-                      </span>
+                      <span key={i} className="lr-full-goal" data-side={x.t}>⚽ {x.m}' {x.p || (x.t === "h" ? home : away)}</span>
                     ))}
                   </div>
                 )}

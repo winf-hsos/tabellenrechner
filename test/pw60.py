@@ -30,8 +30,10 @@ with sync_playwright() as p:
     g.locator("[data-act=am]").click(); ok(g.locator(".lr-full-score").inner_text() == "2:0", "Tor zurücknehmen")
     row = pg.locator("#ticker-table tbody tr", has_text=home).locator("td")
     ok(row.nth(6).inner_text() == "3" and row.nth(4).inner_text() == "2:0", f"Tabelle läuft live mit ({home}: {row.nth(6).inner_text()} Punkte)")
-    sel = g.locator("select[aria-label=Torschütze]").first
-    who = sel.locator("option").nth(3).get_attribute("value"); sel.select_option(who)
+    ok(pg.locator("#ticker select, #ticker input").count() == 0, "weder Uhr noch Torschützen oder Minute einstellbar")
+    goals = [x.inner_text() for x in g.locator(".lr-full-goal").all()]
+    ok(len(goals) == 2 and all("' " in x for x in goals), f"Torschützen automatisch ({goals})")
+    who = [x.split("' ", 1)[1] for x in goals]
     pg.locator("#ticker-half").click()
     ok(pg.locator("#ticker-min").inner_text() == "Halbzeit" and "Halbzeit 2:0" in g.inner_text(), "Halbzeit mit Halbzeitstand")
     if SHOT: pg.screenshot(path=SHOT + "/ticker.png")
@@ -46,7 +48,8 @@ with sync_playwright() as p:
     pg.locator("#ticker-end").click(); pg.locator("#ticker-yes").click()
     d = state(pg); r = d["active"]["bl1"]["results"]
     ok(r["0:0"]["h"] == "2" and r["0:0"]["a"] == "1" and len(r) == 9, "Abpfiff speichert alle 9 Ergebnisse")
-    ok([x["p"] for x in r["0:0"]["sc"]] == [who] and not d["tickers"], "Torschütze gespeichert, Ticker aufgeräumt")
+    names = [x["p"] for x in r["0:0"]["sc"]]
+    ok(len(names) == 3 and all(names) and all(w in names for w in who) and not d["tickers"], f"Torschützen gespeichert {names}, Ticker aufgeräumt")
     pg.locator("#ticker-open").click(); pg.wait_for_selector("#ticker")
     ok(pg.locator(".lr-full-score").first.inner_text() == "2:1", "gespielter Spieltag lässt sich wieder öffnen")
     pg.locator("#ticker-discard").click(); pg.locator("#ticker-yes").click()
