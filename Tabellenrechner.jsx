@@ -10027,6 +10027,29 @@ function driftSquad(squad, bounds) {
   return squad ? scaleSquadTo(squad, driftValue(squadStrength(squad), bounds)) : squad;
 }
 
+/** Eigene Startstärken: die aktuellen Teamstärken aller Klubs (außer eigene Ligen) als `{date, str: {Verein: Stärke}}` merken. */
+function captureStartStrengths(d) {
+  const str = {};
+  Object.keys(d.active).forEach((id) => {
+    const s = d.active[id];
+    if (!s || !s.teams || id.indexOf("cu_") === 0) return;
+    s.teams.forEach((t, i) => { if (str[t] == null) str[t] = Number(s.strengths[i]) || 1; });
+  });
+  return { date: todayISO(), str };
+}
+/** Gemerkte Startstärken auf alle Kader anwenden (bei Neu beginnen und Alles zurücksetzen). */
+function applyStartStrengths(d) {
+  if (!d.startStr || !d.startStr.str) return d;
+  const active = { ...d.active };
+  Object.keys(active).forEach((id) => {
+    const s = active[id];
+    if (!s || !s.squads) return;
+    const squads = s.squads.map((q, i) => (d.startStr.str[s.teams[i]] != null ? scaleSquadTo(q, d.startStr.str[s.teams[i]]) : q));
+    active[id] = { ...s, squads, strengths: squads.map(squadStrength) };
+  });
+  return { ...d, active };
+}
+
 /** Setzt die Stärken aller Klubs, für die EA FC 27 einen Wert kennt (deutsche Profiligen `FIFA_STRENGTH`, übrige Ligen `FC27_START`), auf diese Werte. Ergebnisse bleiben. */
 function applyFc27(d) {
   const active = { ...d.active };
@@ -10231,7 +10254,7 @@ function freshData() {
     const sn = newSeason(l.teams, l.teams.map((n) => TEAM_START[n]), "2026/27", defaultStart(l.id, "2026/27"));
     active[l.id] = canRealSchedule(sn, l.id) ? applyRealSchedule(sn, l.id, false) : sn;
   });
-  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], eternalBase: {}, clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
+  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], eternalBase: {}, startStr: null, clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
     regional: [] };
 }
 
@@ -10248,7 +10271,7 @@ function normalize(d0) {
       [id, s && Array.isArray(s.teams) ? { ...s, teams: s.teams.map(alias) } : s])),
     regional: Array.isArray(d0.regional) ? d0.regional.map((c) => ({ ...c, name: alias(c.name) })) : d0.regional,
   };
-  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), transferLog: Array.isArray(d.transferLog) ? d.transferLog : [], eternalBase: normObj(d.eternalBase), clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
+  const out = { euro: normEuro(d.euro), logos: d.logos && typeof d.logos === "object" ? d.logos : {}, active: {}, cup: d.cup || null, facup: d.facup || null, copa: d.copa || null, coppa: d.coppa || null, coupe: d.coupe || null, ...Object.fromEntries(WORLD_KEYS.map((k) => [WORLD_CUP_KEY[k], d[WORLD_CUP_KEY[k]] || null])), tourn: d.tourn && Array.isArray(d.tourn.teams) && Array.isArray(d.tourn.groups) ? d.tourn : null, nationStr: normObj(d.nationStr), news: normNews(d.news), transferLog: Array.isArray(d.transferLog) ? d.transferLog : [], eternalBase: normObj(d.eternalBase), startStr: d.startStr && typeof d.startStr === "object" && d.startStr.str ? d.startStr : null, clubInfo: normObj(d.clubInfo), playerInfo: normObj(d.playerInfo), matchInfo: normObj(d.matchInfo), favorites: Array.isArray(d.favorites) ? d.favorites.map(String) : [], history: d.history || [], drawBias: Number(d.drawBias) || 0, surpriseBias: d.surpriseBias == null ? 1 : Number(d.surpriseBias) };
   // Vereine, für die inzwischen eine echte Kaderliste dazugekommen ist, bekommen sie
   // nachträglich — aber jeder nur einmal, damit eigene Änderungen erhalten bleiben.
   out.regional = Array.isArray(d.regional) ? d.regional : []; // alter Regionalliga-Topf, nur noch aufbewahrt
@@ -11960,6 +11983,10 @@ div.lr-name { display: flex; align-items: center; }
 .lr-bracket div.g span:first-child { flex: 1; justify-content: flex-end; text-align: right; }
 .lr-hist-n { display: inline-flex; align-items: center; }
 .lr-home-card { margin-bottom: 16px; }
+.lr-live-card { margin-bottom: 16px; }
+.lr-live-tbl tr[data-zone="up"] .pos { box-shadow: inset 3px 0 0 #5FBF77; }
+.lr-live-tbl tr[data-zone="po"] .pos { box-shadow: inset 3px 0 0 #E8C23C; }
+.lr-live-tbl tr[data-zone="down"] .pos { box-shadow: inset 3px 0 0 #E4514A; }
 .lr-abs[data-abs="jung"] { color: #6FCF97; }
 .lr-age { color: var(--muted, #9db3a6); font-style: normal; font-size: 12px; }
 .lr-abs { color: #E8A33D; font-style: normal; font-size: 12px; }
@@ -12840,50 +12867,6 @@ function playAllOthers(d) {
   return playCustomCups(x);
 }
 
-/**
- * Historieneintrag verkürzen, damit lange Simulationen in den Browserspeicher passen: Tabellen nur die ersten drei Plätze, Torschützen nur der König,
- * Turnierbäume nur die letzte Runde (Finale), keine Gruppentabellen. Meister, Sieger, Saison und Wettbewerb bleiben.
- */
-function compactHistoryEntry(h) {
-  if (h.compact) return h;
-  const out = { ...h, compact: true };
-  if (Array.isArray(h.table)) out.table = h.table.slice(0, 3).map((r) => ({ pos: r.pos, name: r.name, pkt: r.pkt }));
-  delete out.scorers;
-  delete out.unbeaten;
-  delete out.unbeatenEnd;
-  if (Array.isArray(h.rounds)) out.rounds = h.rounds.slice(-1);
-  if (h.groups) out.groups = [];
-  return out;
-}
-/**
- * Ewige Tabelle: beim Verkürzen eines Eintrags gehen die vollen Tabellenzeilen verloren. Damit „alle Saisons“ in die ewige Tabelle zählen, werden sie vorher je Liga
- * (`base[leagueId] = {saisons, clubs: {Verein: [Saisons, Sp, S, U, N, Tore, Gegentore, Punkte]}}`) aufsummiert. Gibt die neue Basis zurück.
- */
-function foldEternal(base, oldHist, newHist) {
-  const out = { ...(base || {}) };
-  oldHist.forEach((h, i) => {
-    const n = newHist[i];
-    if (!n || h.compact || !n.compact || !Array.isArray(h.table) || !h.table.length || h.table[0].sp == null) return;
-    const b = out[h.leagueId] ? { saisons: out[h.leagueId].saisons, clubs: { ...out[h.leagueId].clubs } } : { saisons: 0, clubs: {} };
-    b.saisons++;
-    h.table.forEach((r) => {
-      const c = (b.clubs[r.name] || [0, 0, 0, 0, 0, 0, 0, 0]).slice();
-      c[0]++; c[1] += r.sp || 0; c[2] += r.s || 0; c[3] += r.u || 0; c[4] += r.n || 0; c[5] += r.t || 0; c[6] += r.gt || 0; c[7] += r.pkt || 0;
-      b.clubs[r.name] = c;
-    });
-    out[h.leagueId] = b;
-  });
-  return out;
-}
-/** Die neuesten `neu` Einträge (aus dem aktuellen Lauf) verkürzen, außer denen der letzten `behalten` Saisons. */
-function compactBatchHistory(history, neu, behalten) {
-  const labels = [];
-  history.slice(0, neu).forEach((h) => { if (labels.indexOf(h.label) < 0) labels.push(h.label); });
-  labels.sort().reverse();
-  const keep = new Set(labels.slice(0, behalten));
-  return history.map((h, i) => (i < neu && !keep.has(h.label) ? compactHistoryEntry(h) : h));
-}
-
 /** Eine ganze Saison aller Wettbewerbe (Deutschland mit Pokal und Europapokal, alle anderen Länder, eigene Ligen/Pokale) als reine Funktion; `drift` würfelt danach neue Stärken. */
 function playWholeSeason(d, drift) {
   const played = playAllCompetitions(d);
@@ -12934,7 +12917,6 @@ export default function Tabellenrechner() {
   const [euMd, setEuMd] = useState({ cl: 0, el: 0, ecl: 0 });
   const [modal, setModal] = useState(null);
   const [evDrift, setEvDrift] = useState(true);
-  const [seasonRun, setSeasonRun] = useState(null);
   const [m3, setM3] = useState(null);
   const [kstack, setKstack] = useState([]);
   const [editor, setEditor] = useState(null);
@@ -12957,7 +12939,7 @@ export default function Tabellenrechner() {
         // Nur übernehmen, was zum gespeicherten Stand passt.
         const sec = SECTION_KEYS.indexOf(ui.section) >= 0 ? ui.section : "de";
         setSection(sec);
-        const okTabs = [...COUNTRY[sec].ids, "cup", COUNTRY[sec].euroTab || "euro", "top", "cal", "hist", "news", "clubs", "home", ...(COUNTRY[sec].extraTabs || [])];
+        const okTabs = [...COUNTRY[sec].ids, "cup", COUNTRY[sec].euroTab || "euro", "top", "cal", "hist", "news", "clubs", "home", ...(sec === "de" ? ["live"] : []), ...(COUNTRY[sec].extraTabs || [])];
         if (typeof ui.tab === "string" && okTabs.indexOf(ui.tab) >= 0) setTab(ui.tab);
         else if (sec !== "de") setTab(COUNTRY[sec].first);
         if (ui.md && typeof ui.md === "object") setMd({ ...ZERO_MD, ...ui.md });
@@ -13636,47 +13618,6 @@ export default function Tabellenrechner() {
     setTab("hist");
   };
 
-  /** Mehrere Saisons hintereinander (alles wie „Alles durchspielen“), Saison für Saison mit Fortschrittsanzeige; gespeichert wird einmal am Ende. */
-  const playSeasons = (n) => {
-    const drift = evDrift;
-    makePoint(`${n} Saisons durchspielen`);
-    let cur = data;
-    let i = 0;
-    const startLen = (data.history || []).length;
-    setSeasonRun({ done: 0, total: n });
-    const step = () => {
-      if (i >= n) {
-        const neu = cur.history.length - startLen;
-        let final = cur;
-        if (n > 5) {
-          // Stufenweise verkürzen, bis der Stand sicher in den Browserspeicher (ca. 5 MB) passt.
-          for (const behalten of [5, 3, 1, 0]) {
-            final = { ...cur, history: compactBatchHistory(cur.history, neu, behalten) };
-            if (JSON.stringify(final).length < 4000000) break;
-          }
-          final = { ...final, eternalBase: foldEternal(final.eternalBase, cur.history, final.history) };
-          // Reicht das nicht (sehr viele Saisons über mehrere Läufe), fallen die allerältesten Einträge weg.
-          let guard = 0;
-          while (JSON.stringify(final).length >= 4000000 && final.history.length > 500 && guard++ < 12) {
-            final = { ...final, history: final.history.slice(0, Math.floor(final.history.length * 0.85)) };
-          }
-        }
-        setData(() => final);
-        setMd(() => ({ ...ZERO_MD, ...Object.fromEntries(Object.keys(md).map((k) => [k, 0])) }));
-        setCupRound(0);
-        setOpenHist(null);
-        setSeasonRun(null);
-        setModal(null);
-        setTab("hist");
-        return;
-      }
-      cur = playWholeSeason(cur, drift);
-      i++;
-      setSeasonRun({ done: i, total: n });
-      setTimeout(step, 0);
-    };
-    setTimeout(step, 30);
-  };
 
   /** Alle Wettbewerbe zu Ende spielen, ins Archiv legen und die nächste Saison beginnen. */
   const playAll = () => {
@@ -13713,7 +13654,7 @@ export default function Tabellenrechner() {
         };
         if (canRealSchedule(active[id], id)) active[id] = applyRealSchedule(active[id], id, false);
       });
-      return { ...d, active, conquest: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], eternalBase: {}, euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } };
+      return applyStartStrengths({ ...d, active, conquest: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], eternalBase: {}, euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } });
     });
     setMd(ZERO_MD);
     setCupRound(0);
@@ -13871,6 +13812,8 @@ export default function Tabellenrechner() {
                   style={tab === "top" ? accentVars("#D98C5F") : undefined} onClick={() => setTab("top")}>Torjäger</button>
                 <button className="lr-tab" data-on={tab === "cal" ? "1" : "0"}
                   style={tab === "cal" ? accentVars("#7FB5A0") : undefined} onClick={() => setTab("cal")}>Kalender</button>
+                {section === "de" && <button className="lr-tab" data-on={tab === "live" ? "1" : "0"} id="tab-live"
+                  style={tab === "live" ? accentVars("#4FC3F7") : undefined} onClick={() => setTab("live")}>Live-Tabellen</button>}
                 <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
                   style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
                 <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
@@ -13888,6 +13831,8 @@ export default function Tabellenrechner() {
                   style={tab === "tourn" ? accentVars("#E8B84A") : undefined} onClick={() => setTab("tourn")}>Turnier</button>
                 <button className="lr-tab" data-on={tab === "nations" ? "1" : "0"} id="tab-nations"
                   style={tab === "nations" ? accentVars("#5AA9E6") : undefined} onClick={() => setTab("nations")}>Nationen</button>
+                {section === "de" && <button className="lr-tab" data-on={tab === "live" ? "1" : "0"} id="tab-live"
+                  style={tab === "live" ? accentVars("#4FC3F7") : undefined} onClick={() => setTab("live")}>Live-Tabellen</button>}
                 <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
                   style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
                 <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
@@ -13929,7 +13874,9 @@ export default function Tabellenrechner() {
               style={tab === "cal" ? accentVars("#7FB5A0") : undefined} onClick={() => setTab("cal")}>
               Kalender
             </button>
-            <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
+            {section === "de" && <button className="lr-tab" data-on={tab === "live" ? "1" : "0"} id="tab-live"
+                  style={tab === "live" ? accentVars("#4FC3F7") : undefined} onClick={() => setTab("live")}>Live-Tabellen</button>}
+                <button className="lr-tab" data-on={tab === "home" ? "1" : "0"} id="tab-home"
                   style={tab === "home" ? accentVars("#E8C23C") : undefined} onClick={() => setTab("home")}>★ Mein Verein</button>
                 <button className="lr-tab" data-on={tab === "news" ? "1" : "0"} id="tab-news"
               style={tab === "news" ? accentVars("#E0B13F") : undefined} onClick={() => setTab("news")}>
@@ -14107,6 +14054,7 @@ export default function Tabellenrechner() {
       {tab === "cu-manage" && section === "cu" && <CustomTab data={data} setData={setData} logos={allLogos} setLogo={setLogo} />}
       {tab === "tourn" && section === "nt" && <TournamentTab data={data} setData={setData} />}
       {tab === "nations" && section === "nt" && <NationsTab data={data} setData={setData} />}
+      {tab === "live" && section === "de" && <LiveTables />}
       {tab === "home" && <HomeTab data={data} setData={setData} />}
       {tab === "news" && <NewsTab data={data} section={section} onNew={(d) => setEditor(d)} />}
       {tab === "clubs" && <ClubsTab data={data} section={section} />}
@@ -14696,22 +14644,9 @@ export default function Tabellenrechner() {
             danach neue Stärken für alle Klubs aller Ligen würfeln (je höchstens ±5, wie „Neue Stärken“)
           </label>
           <p>Das lässt sich nicht rückgängig machen. Vorher unter Historie „Sichern“ eine Kopie anlegen.</p>
-          <div className="lr-pl-sec"><span>Mehrere Saisons hintereinander</span></div>
-          <p className="lr-hint" style={{ margin: "0 0 6px" }}>Bei mehr als 5 Saisons bleiben die letzten 5 vollständig in der Historie, ältere werden verkürzt (Meister, erste drei Plätze, Finale), damit der Browserspeicher reicht.</p>
-          <div className="lr-cu-new" id="seasons-bar">
-            {[5, 10, 20, 30, 40, 50, 100].map((n) => (
-              <button key={n} className="lr-btn lr-btn-sm" id={`seasons-${n}`} disabled={!!seasonRun} onClick={() => playSeasons(n)}>{n} Saisons</button>
-            ))}
-          </div>
-          {seasonRun && (
-            <div id="seasons-progress">
-              <div className="lr-live-track" style={{ height: 8, background: "var(--line)", borderRadius: 4, overflow: "hidden" }}><div style={{ width: `${(seasonRun.done / seasonRun.total) * 100}%`, height: "100%", background: "var(--accent)" }} /></div>
-              <p className="lr-hint">Saison {seasonRun.done} von {seasonRun.total} gespielt … bitte warten.</p>
-            </div>
-          )}
           <div className="lr-modal-foot">
-            <button className="lr-btn" disabled={!!seasonRun} onClick={() => setModal(null)}>Abbrechen</button>
-            <button className="lr-btn lr-btn-p" id="everything-go" disabled={!!seasonRun} onClick={playEverything}>Alles durchspielen</button>
+            <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
+            <button className="lr-btn lr-btn-p" id="everything-go" onClick={playEverything}>Alles durchspielen</button>
           </div>
         </Modal>
       )}
@@ -14798,6 +14733,16 @@ export default function Tabellenrechner() {
             unterscheidet{section === "de" ? " (Bundesliga 70–95, 2. Liga 60–75, 3. Liga 60–70)" : ""}. Ergebnisse, Tabellen und Historie bleiben. Ohne diesen Knopf bleiben die Stärken auch nach
             dem Saisonwechsel unverändert.
           </p>
+          <div id="startstr-box" className="lr-k-card">
+            <small>Startstärken</small>
+            <p className="lr-hint" id="startstr-state">{data.startStr
+              ? `Gemerkt am ${data.startStr.date.split("-").reverse().join(".")} für ${Object.keys(data.startStr.str).length} Klubs. „Neu beginnen“ und „Alles zurücksetzen“ starten mit diesen Stärken.`
+              : "Noch nichts gemerkt. Stelle die Stärken ein und merke sie dir: dann starten „Neu beginnen“ und „Alles zurücksetzen“ immer damit."}</p>
+            <div className="lr-cu-new">
+              <button className="lr-btn lr-btn-sm lr-btn-p" id="startstr-save" onClick={() => setData((d) => ({ ...d, startStr: captureStartStrengths(d) }))}>Aktuelle Stärken als Startstärken merken</button>
+              {data.startStr && <button className="lr-btn lr-btn-sm" id="startstr-clear" onClick={() => setData((d) => ({ ...d, startStr: null }))}>Gemerkte Startstärken löschen</button>}
+            </div>
+          </div>
           <p id="transfer-info">
             <b>Transfers &amp; Entwicklung (alle Länder):</b> Alle werden ein Jahr älter; junge Spieler wachsen langsam (höchstens +2), ältere bauen ab.
             In jeder Liga wechseln mehrere Spieler zu anderen Klubs, dazu internationale Wechsel zwischen Klubs verschiedener Länder (die Liste siehst du hier, große Wechsel erscheinen als Nachricht), und jeder Klub holt Nachwuchsspieler.
@@ -14844,7 +14789,7 @@ export default function Tabellenrechner() {
             <button className="lr-btn" onClick={() => setModal(null)}>Abbrechen</button>
             <button className="lr-btn lr-btn-p" id="reset-go" onClick={() => {
               makePoint("Alles zurücksetzen");
-              setData(freshData());
+              setData((d0) => applyStartStrengths({ ...freshData(), startStr: d0.startStr }));
               setMd(ZERO_MD);
               setCupRound(0);
               setEuSel("cl");
@@ -21061,6 +21006,84 @@ function Kalender({ data, onJump, section }) {
 /* ================================================================== */
 /*  Historie                                                          */
 /* ================================================================== */
+
+/* ---------------- Live-Tabellen Deutschland (echte Tabellen von OpenLigaDB) ---------------- */
+
+const LIVE_LEAGUES = [["bl1", "Bundesliga"], ["bl2", "2. Bundesliga"], ["bl3", "3. Liga"]];
+const LIVE_SEASON = 2026;
+const LIVE_STOP = new Set("fc sv sc tsg vfl vfb fsv ssv tsv svw sg ev e v rb bsc spvgg borussia 1 2 03 04 05 07 08 09 96 98 1846 1848 1899 1900 1903 1904 1907 1910 1911 1913 1919 1921 1922 1948 1901 1860".split(" "));
+const liveKey = (n) => {
+  const w = String(n).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+  const k = w.filter((x) => !LIVE_STOP.has(x));
+  return (k.length ? k : w).join(" ");
+};
+/** Vereinsname der Quelle auf den Namen in der App abbilden (für Logos und Vereinsseiten); unbekannte bleiben wie geliefert. */
+function liveName(apiName) {
+  const names = LIVE_LEAGUES.flatMap(([id]) => (REAL_FIX[id] ? REAL_FIX[id].order : []));
+  if (names.indexOf(apiName) >= 0) return apiName;
+  const k = liveKey(apiName);
+  const exact = names.find((n) => liveKey(n) === k);
+  if (exact) return exact;
+  const part = names.filter((n) => liveKey(n).includes(k) || k.includes(liveKey(n)));
+  return part.length === 1 ? part[0] : apiName;
+}
+
+function LiveTables() {
+  const [state, setState] = useState({ tables: {}, at: null, error: false, busy: true });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setState((x) => ({ ...x, busy: true }));
+    Promise.all(LIVE_LEAGUES.map(([id]) => fetch(`https://api.openligadb.de/getbltable/${id}/${LIVE_SEASON}`)
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then((rows) => [id, Array.isArray(rows) ? rows : []])))
+      .then((all) => { if (alive) setState({ tables: Object.fromEntries(all), at: new Date(), error: false, busy: false }); })
+      .catch(() => { if (alive) setState((x) => ({ ...x, error: true, busy: false })); });
+    return () => { alive = false; };
+  }, [tick]);
+  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(t); }, []);
+  const zone = (id, pos, n) => (id === "bl1" ? (pos <= 4 ? "up" : pos > n - 2 ? "down" : pos === n - 2 ? "po" : "") : id === "bl2" ? (pos <= 2 ? "up" : pos === 3 ? "po" : pos > n - 2 ? "down" : pos === n - 2 ? "po" : "") : (pos <= 2 ? "up" : pos === 3 ? "po" : pos > n - 4 ? "down" : ""));
+  return (
+    <div className="lr-wrap" id="live-tables">
+      <div className="lr-k-newshead">
+        <h2 className="lr-sec-h" style={{ margin: 0 }}>Live-Tabellen Deutschland</h2>
+        <div className="lr-spacer" />
+        <span className="lr-hint" id="live-stand">{state.busy ? "Lade …" : state.at ? `Stand ${state.at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr` : ""}</span>
+        <button className="lr-btn lr-btn-sm" id="live-reload" disabled={state.busy} onClick={() => setTick((n) => n + 1)}>Aktualisieren</button>
+      </div>
+      <p className="lr-hint">Die echten Tabellen der Saison {LIVE_SEASON}/{String(LIVE_SEASON + 1).slice(2)} von OpenLigaDB, jede Minute neu geladen. Deine eigenen Ergebnisse ändern sich dadurch nicht.</p>
+      {state.error && <p className="lr-empty" id="live-error">Die echten Tabellen konnten nicht geladen werden. Dafür braucht es eine Internetverbindung; in der Claude-Vorschau sind solche Abrufe gesperrt.</p>}
+      {LIVE_LEAGUES.map(([id, label]) => {
+        const rows = state.tables[id];
+        if (!rows || !rows.length) return null;
+        return (
+          <section key={id} className="lr-k-card lr-live-card" id={`live-${id}`} style={accentVars(LEAGUE_BY_ID[id].accent)}>
+            <h3 className="lr-k-lh" style={{ color: LEAGUE_BY_ID[id].accent, marginTop: 0 }}>{label}</h3>
+            <table className="lr-tbl lr-live-tbl">
+              <thead><tr><th>#</th><th>Mannschaft</th><th>Sp</th><th className="lr-hide-sm">S</th><th className="lr-hide-sm">U</th><th className="lr-hide-sm">N</th><th className="lr-hide-sm">Tore</th><th>Diff</th><th>Pkt</th></tr></thead>
+              <tbody>
+                {rows.map((r, i) => {
+                  const name = liveName(r.teamName);
+                  return (
+                    <tr key={r.teamName} data-zone={zone(id, i + 1, rows.length)}>
+                      <td className="pos">{i + 1}</td>
+                      <td className="name"><Logo name={name} /><TeamLink name={name} /></td>
+                      <td>{r.matches}</td>
+                      <td className="lr-hide-sm">{r.won}</td><td className="lr-hide-sm">{r.draw}</td><td className="lr-hide-sm">{r.lost}</td>
+                      <td className="lr-hide-sm">{r.goals}:{r.opponentGoals}</td>
+                      <td>{r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff}</td>
+                      <td className="pkt">{r.points}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 /* ---------------- Mein Verein ---------------- */
 

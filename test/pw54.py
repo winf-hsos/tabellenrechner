@@ -15,8 +15,8 @@ with sync_playwright() as p:
     pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Historie").first.click(); pg.wait_for_selector("#hist-view-stats"); pg.locator("#hist-view-stats").click()
     ok("Noch keine abgeschlossene" in pg.locator("#hist-stats").inner_text(), "ohne Historie: Hinweis statt Statistik")
-    pg.locator("#everything-open").click(); pg.wait_for_selector("#seasons-5"); pg.locator("#seasons-5").click()
-    pg.wait_for_function("() => !document.querySelector('#everything-go')", timeout=120000)
+    for _ in range(5):
+        pg.locator("#everything-open").click(); pg.wait_for_selector("#everything-go"); pg.locator("#everything-go").click(); pg.wait_for_timeout(2500)
     d = state(pg)
     bl1 = [h for h in d["history"] if h["leagueId"] == "bl1"]
     ok(len(bl1) == 5, f"5 Bundesliga-Saisons in der Historie")
@@ -37,20 +37,6 @@ with sync_playwright() as p:
     ok(pg.locator("#hist-scorers tbody tr").count() >= 5 and pg.locator("#hist-scorers-all tbody tr").count() >= 5, "Ewige Torjäger (Liga und alle Ligen)")
     best = max(((x["name"], sum(y["tore"] for h in bl1 for y in h["scorers"] if y["name"] == x["name"])) for h in bl1 for x in h["scorers"]), key=lambda t: t[1])
     ok(best[0] in pg.locator("#hist-scorers tbody tr").first.inner_text(), f"bester Torjäger: {best[0]} ({best[1]})")
-    # verkürzte Einträge
-    pg.locator("#everything-open").click(); pg.wait_for_selector("#seasons-20"); pg.locator("#seasons-20").click()
-    pg.wait_for_function("() => !document.querySelector('#everything-go')", timeout=200000); pg.wait_for_timeout(1500)
-    pg.get_by_role("button", name="Historie").first.click(); pg.wait_for_selector("#hist-view-stats"); pg.locator("#hist-view-stats").click(); pg.wait_for_selector("#hist-et")
-    note = pg.locator("#hist-et-note").inner_text()
-    ok("25 Saisons" in note and "alle zählen" in note, f"alle 25 Saisons zählen: {note}")
-    sp = sum(int(r.locator("td").nth(3).inner_text()) for r in pg.locator("#hist-et tbody tr").all())
-    st = json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
-    base = st["eternalBase"]["bl1"]
-    ok(base["saisons"] >= 15 and sum(c[1] for c in base["clubs"].values()) == base["saisons"] * 18 * 34, f"Basis: {base['saisons']} verkürzte Saisons aufsummiert")
-    ok(sp == 25 * 612, f"alle Klubs: Summe der Spiele = 25 Saisons × 612 ({sp})")
-    tit = sum(int((r.locator("td").nth(10).inner_text() or "0")) for r in pg.locator("#hist-et tbody tr").all())
-    ok(tit == 25, f"25 Titel verteilt ({tit})")
-    ok(pg.locator("#hist-et tbody tr").count() >= 18, "Ewige Tabelle auch mit verkürzten Einträgen")
     pg.get_by_role("button", name="Saisons", exact=True).click(); pg.wait_for_selector(".lr-hist-row")
     ok(pg.locator(".lr-hist-row").count() > 5, "Umschalten zurück zur Saisonliste")
     ok(not perr, f"keine JS-Fehler {perr[:2]}")
