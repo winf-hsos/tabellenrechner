@@ -22027,7 +22027,7 @@ function careerHappenings(squadH, squadA, outH, outA, strH, strA, second, before
   drawInjuries(squadH, squadA, seed, 0, 0, fehlen).forEach((x) => { if (Math.random() < 0.5) events.push({ k: "verl", t: x.t, p: x.p, dur: x.dur, m: min() }); });
   const share = 1 / (1 + Math.exp((strA - strH) / 8));
   [["h", squadH, squadA, share], ["a", squadA, squadH, 1 - share]].forEach(([t, sq, other, part]) => {
-    const n = Math.floor(Math.random() * (2 + part * 5));
+    const n = 1 + Math.floor(Math.random() * (1 + part * 5));
     const keeper = startersOf(other).find((p) => p.p === "TW");
     goalScorers(sq, n, fehlen[t]).forEach((p) => {
       const v = Math.floor(Math.random() * 4);
