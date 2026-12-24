@@ -8,11 +8,25 @@ def ok(c, m):
     if not c: errs.append(m)
 def state(pg):
     pg.wait_for_timeout(900); return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
+def swap_hurt(pg):
+    # Verletzte aus der ersten Halbzeit von Hand auswechseln
+    if not pg.locator("#car-second").is_disabled(): return 0
+    names = pg.locator("#car-problem").inner_text().split(": ", 1)[1].split(". Unter")[0].split(", ")
+    pg.locator("#car-tab-aufstellung").click()
+    for n in names:
+        dot = pg.locator(f'.lr-car-pl[data-player="{n}"]')
+        bank = pg.locator('.lr-car-bank[data-out="0"]').filter(has_not_text="🩹").filter(has_not_text="🟥")
+        keeper = dot.get_attribute("title").split(" · ")[1] == "Torwart"
+        small = pg.locator("small", has_text=re.compile("^TW$"))
+        bank = bank.filter(has=small) if keeper else bank.filter(has_not=small)
+        dot.click(); bank.first.click()
+    pg.locator("#car-tab-spiel").click()
+    return len(names)
 def play(pg):
-    pg.locator("#car-tab-spiel").click(); pg.locator("#car-kickoff").click(); pg.locator("#car-skip").click(); pg.locator("#car-second").click(); pg.locator("#car-skip").click(); pg.locator("#car-finish").click(); pg.wait_for_timeout(60)
+    pg.locator("#car-tab-spiel").click(); pg.locator("#car-kickoff").click(); pg.locator("#car-skip").click(); swap_hurt(pg); pg.locator("#car-second").click(); pg.locator("#car-skip").click(); pg.locator("#car-finish").click(); pg.wait_for_timeout(60)
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1200, "height": 900}).new_page(); perr = []
-    pg.on("pageerror", lambda e: perr.append(str(e)))
+    pg.on("pageerror", lambda e: (perr.append(str(e)), print("PAGEERROR", e)))
     pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#career-open").click(); pg.wait_for_selector("#car-start")
     ok(pg.locator("#car-sec option").count() >= 20, "alle Länder wählbar")
@@ -43,12 +57,20 @@ with sync_playwright() as p:
     ok("Halbzeit" in pg.locator("#car-min").inner_text(), "Halbzeit")
     pg.locator("#car-close").click(); pg.locator("#career-open").click()
     ok(pg.locator("#car-second").count() == 1, "Halbzeit bleibt nach Schließen erhalten")
-    out = pg.locator('#car-pitch .lr-car-pl[data-out="0"]').first.get_attribute("data-player")
+    out = pg.locator('#car-pitch .lr-car-pl[data-out="0"]:not([disabled])').first.get_attribute("data-player")
     inn = pg.locator('.lr-car-bank[data-out="0"]').filter(has=pg.locator("small", has_text=re.compile("^ST$"))).first.get_attribute("data-player")
     pg.locator(f'.lr-car-pl[data-player="{out}"]').click(); pg.locator(f'.lr-car-pl[data-player="{inn}"]').click()
     ok("WECHSEL 1/5" in pg.locator("#car-lineup").inner_text().upper(), "Wechsel in der Pause wird gezählt")
+    pg.locator("#car-tab-spiel").click(); swap_hurt(pg)
     pg.locator("#car-second").click(); pg.locator("#car-skip").click()
-    score = pg.locator("#car-score").inner_text(); pg.locator("#car-finish").click()
+    score = pg.locator("#car-score").inner_text()
+    feed = pg.locator("#car-ticker > div").count()
+    ok(feed >= 1 and "Torschüsse" in pg.locator("#car-stats").inner_text(), f"Ticker mit {feed} Ereignissen, {pg.locator('#car-stats').inner_text()}")
+    ok(pg.locator("#car-grades .lr-car-row").count() >= 11, "Noten für alle Eingesetzten")
+    live = state(pg)["career"]["live"]
+    pg.locator("#car-finish").click()
+    d0 = state(pg); mine0 = [v for k, v in d0["active"]["bl3"]["results"].items() if "cards" in v]
+    ok(len(mine0) == 1 and len(mine0[0]["cards"]) == len([e for e in live["events"] if e["k"] in ("gelb", "gelbrot", "rot")]) and len(mine0[0]["inj"]) == len([e for e in live["events"] if e["k"] == "verl"]), "Karten und Verletzte aus dem Ticker stehen im Ergebnis")
     d = state(pg); r = d["active"]["bl3"]["results"]; g = d["career"]["games"][0]
     s = d["active"]["bl3"]
     ok(len([k for k in r if k.startswith("0:")]) == 10, "ganzer Spieltag gespielt (10 Spiele)")
