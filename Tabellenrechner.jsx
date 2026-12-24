@@ -13593,6 +13593,10 @@ div.lr-name { display: flex; align-items: center; }
 .lr-car-tor { text-align: center; font-size: 24px; font-weight: 800; color: #E8C23C; margin: 6px 0; animation: lr-jubel-rein 0.45s; }
 .lr-car-tac { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .lr-car-warn { color: #E8B84A; }
+.lr-car-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+.lr-car-one { max-width: 640px; margin: 0 auto; }
+.lr-car-body .lr-car-row .lr-logo { width: 22px; height: 22px; margin: 0 6px 0 0; vertical-align: middle; }
+.lr-car-row em { color: var(--chalk-dim); font-style: normal; font-size: 12px; }
 .lr-car-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .lr-car-row[data-me="1"] { color: #E8C23C; }
 .lr-car-pos { margin: 8px 0 2px; font-size: 12px; color: var(--chalk-dim); }
@@ -19707,17 +19711,41 @@ function availPenalty(av, squad, md) {
   return Math.min(10, pen);
 }
 /** Ein gespieltes Spiel in den Stand eintragen: Karten → Sperren, Verletzungen. */
+/** Kader mit der Elf, die bei diesem Spiel auf dem Platz stand (`result.xi`), damit späteres Umstellen Karten und Verletzungen nicht neu auslost. */
+function squadAt(squad, result, side) {
+  const xi = result && result.xi && result.xi[side];
+  return xi && squad ? { ...squad, p: squad.p.map((pl) => ({ ...pl, b: xi.indexOf(pl.n) < 0 })) } : squad;
+}
+/** Allen schon gespielten Partien von Mannschaft `idx`, die noch keine Elf haben, die jetzige Elf mitgeben. */
+function stampXI(results, fixtures, idx, squad) {
+  const names = startersOf(squad).map((pl) => pl.n);
+  const out = { ...results };
+  fixtures.forEach((round, md) => round.forEach(([h, a], gi) => {
+    const side = h === idx ? "h" : a === idx ? "a" : null;
+    const r = out[`${md}:${gi}`];
+    if (side && r && parsedResult(out, md, gi) && !(r.xi && r.xi[side])) out[`${md}:${gi}`] = { ...r, xi: { ...r.xi, [side]: names } };
+  }));
+  return out;
+}
+/** Verletzungen einer Partie: selbst eingestellt (`result.inj`, `[]` = keine) oder, ohne Angabe, ausgelost. */
+function matchInjuries(s, leagueId, md, gi, h, a, hg, ag, out) {
+  const r = s.results[`${md}:${gi}`];
+  if (r && Array.isArray(r.inj)) return r.inj;
+  return drawInjuries(squadAt(s.squads[h], r, "h"), squadAt(s.squads[a], r, "a"), matchKey(leagueId, s.label, md, gi), hg, ag, out);
+}
 function availRecord(av, s, leagueId, md, gi, h, a, hg, ag) {
   const key = matchKey(leagueId, s.label, md, gi);
   const out = { h: availOutSet(av, s.squads[h], md), a: availOutSet(av, s.squads[a], md) };
-  drawCards(s.squads[h], s.squads[a], key, hg, ag, out).forEach((c) => {
+  const sqH = squadAt(s.squads[h], s.results[`${md}:${gi}`], "h");
+  const sqA = squadAt(s.squads[a], s.results[`${md}:${gi}`], "a");
+  drawCards(sqH, sqA, key, hg, ag, out).forEach((c) => {
     if (c.k === "gelb") {
       av.yel[c.p] = (av.yel[c.p] || 0) + 1;
       if (av.yel[c.p] % 5 === 0) availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelb" });
     } else if (c.k === "gelbrot") availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelbrot" });
     else availAdd(av, c.p, { from: md + 1, to: md + 2, why: "rot" });
   });
-  drawInjuries(s.squads[h], s.squads[a], key, hg, ag, out).forEach((x) => availAdd(av, x.p, { from: md + 1, to: md + x.dur, why: "verl" }));
+  matchInjuries(s, leagueId, md, gi, h, a, hg, ag, out).forEach((x) => availAdd(av, x.p, { from: md + 1, to: md + x.dur, why: "verl" }));
 }
 /** Stand vor Spieltag `md` (0-basiert) aus den vorhandenen Ergebnissen der Liga-Saison. */
 function availBefore(s, leagueId, md, fx) {
@@ -19786,7 +19814,7 @@ function buildMatchReport(data, leagueId, md, gi) {
   });
   goals.sort((x, y) => x.m - y.m);
   const cards = [
-    ...drawCards(s.squads[h], s.squads[a], key, hg, ag, fehl),
+    ...drawCards(squadAt(s.squads[h], s.results[`${md}:${gi}`], "h"), squadAt(s.squads[a], s.results[`${md}:${gi}`], "a"), key, hg, ag, fehl),
     ...(Array.isArray(info.events) ? info.events.map((e) => ({ k: e.k, t: e.t, p: e.p, m: Number(e.m) || 0 })) : []),
   ].sort((x, y) => x.m - y.m);
 
@@ -19911,6 +19939,9 @@ function buildMatchReport(data, leagueId, md, gi) {
   if (facts.length) paragraphs.push(`${facts.join(". ")}.`);
 
   const title = resultHeadline({ h: home, a: away, hg, ag });
+  matchInjuries(s, leagueId, md, gi, h, a, hg, ag, fehl).forEach((x) => {
+    paragraphs.push(`Bitter für ${x.t === "h" ? home : away}: ${x.p} verletzte sich und fällt ${x.dur === 1 ? "einen Spieltag" : `${x.dur} Spieltage`} aus.`);
+  });
   return { title, paragraphs, teaser: paragraphs[0], text: paragraphs.join("\n\n"), home, away, hg, ag };
 }
 
@@ -20414,6 +20445,8 @@ function MatchModal({ data, setData, at, onClose }) {
   const [events, setEvents] = useState(Array.isArray(saved.events) ? saved.events : []);
   const [card, setCard] = useState({ t: "h", p: "", m: "", k: "gelb" });
   const [flash, setFlash] = useState("");
+  const [injOwn, setInjOwn] = useState(false);
+  const [injNew, setInjNew] = useState({ t: "h", p: "", dur: "2" });
   if (!pair) return (<Modal onClose={onClose}><div className="lr-k"><h2>Spielbericht</h2><p className="lr-hint">Dieses Spiel wurde nicht gefunden.</p><div className="lr-modal-foot"><button className="lr-btn" onClick={onClose}>Schließen</button></div></div></Modal>);
   const [h, a] = pair;
   const home = s.teams[h];
@@ -20431,14 +20464,23 @@ function MatchModal({ data, setData, at, onClose }) {
   const timeline = [
     ...goals.map((g) => ({ kind: "tor", t: g.t, p: g.p, m: g.m || 0 })),
     ...events.map((e, i) => ({ kind: e.k, t: e.t, p: e.p, m: Number(e.m) || 0, i })),
-    ...(res ? drawCards(sqH, sqA, key, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
+    ...(res ? drawCards(squadAt(sqH, s.results[`${md}:${gi}`], "h"), squadAt(sqA, s.results[`${md}:${gi}`], "a"), key, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
   ].sort((x, y) => x.m - y.m);
   let sh = 0;
   let sa = 0;
   timeline.forEach((e) => { if (e.kind === "tor") { if (e.t === "h") sh++; else sa++; e.score = `${sh}:${sa}`; } });
 
   const persist = (patch) => setData((d) => ({ ...d, matchInfo: { ...(d.matchInfo || {}), [key]: { ...((d.matchInfo || {})[key] || {}), ...patch } } }));
-  const saveInfo = () => { persist({ ...info }); setFlash("Gespeichert."); setTimeout(() => setFlash(""), 1800); };
+  const injList = res ? matchInjuries(s, at.leagueId, md, gi, h, a, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()) : [];
+  const injSet = resRaw && Array.isArray(resRaw.inj);
+  const injMode = !injSet ? "auto" : resRaw.inj.length || injOwn ? "own" : "none";
+  // `null` = wieder auslosen
+  const setInj = (list) => setData((d) => {
+    const se = d.active[at.leagueId];
+    const { inj, ...rest } = se.results[`${md}:${gi}`] || {};
+    return { ...d, active: { ...d.active, [at.leagueId]: { ...se, results: { ...se.results, [`${md}:${gi}`]: list ? { ...rest, inj: list } : rest } } } };
+  });
+  const saveInfo = () => { setFlash("Gespeichert."); setTimeout(() => setFlash(""), 1800); };
   const addCard = () => {
     if (!card.p) return;
     const next = [...events, { ...card, m: Number(card.m) || 0 }];
@@ -20515,6 +20557,43 @@ function MatchModal({ data, setData, at, onClose }) {
                   <button className="lr-btn lr-btn-sm lr-btn-p" id="mr-report-publish" onClick={publish}>Als Artikel veröffentlichen</button>
                 </div>
               </article>
+            )}
+            {res && (
+              <div className="lr-k-card" id="mr-inj">
+                <small>Verletzungen in diesem Spiel</small>
+                <select className="lr-jump" id="mr-inj-mode" aria-label="Verletzungen" value={injMode} onChange={(e) => {
+                  const v = e.target.value;
+                  setInjOwn(v === "own");
+                  setInj(v === "auto" ? null : v === "none" ? [] : injList);
+                }}>
+                  <option value="auto">Automatisch auslosen</option>
+                  <option value="none">Keine Verletzungen</option>
+                  <option value="own">Selbst eintragen</option>
+                </select>
+                {injList.length === 0 && <p className="lr-hint">Niemand verletzt.</p>}
+                {injList.map((x, i) => (
+                  <div className="lr-k-row" key={i} data-inj={x.p}>
+                    <span>🩹 {x.p} <em>({x.t === "h" ? home : away})</em></span>
+                    <b>{x.dur} {x.dur === 1 ? "Spieltag" : "Spieltage"}
+                      {injMode === "own" && <button className="lr-k-x" title="Verletzung entfernen" onClick={() => { setInjOwn(true); setInj(injList.filter((_, k) => k !== i)); }}>×</button>}</b>
+                  </div>
+                ))}
+                {injMode === "own" && (
+                  <div className="lr-k-addcard">
+                    <select className="lr-jump" id="mr-inj-t" aria-label="Mannschaft" value={injNew.t} onChange={(e) => setInjNew({ ...injNew, t: e.target.value, p: "" })}>
+                      <option value="h">{home}</option><option value="a">{away}</option>
+                    </select>
+                    <select className="lr-jump" id="mr-inj-p" aria-label="Spieler" value={injNew.p} onChange={(e) => setInjNew({ ...injNew, p: e.target.value })}>
+                      <option value="">Spieler wählen</option>
+                      {playersOf(injNew.t === "h" ? sqH : sqA).filter((p) => !injList.some((x) => x.p === p.n)).map((p) => <option key={p.n} value={p.n}>{p.n}</option>)}
+                    </select>
+                    <select className="lr-jump" id="mr-inj-dur" aria-label="Ausfalldauer" value={injNew.dur} onChange={(e) => setInjNew({ ...injNew, dur: e.target.value })}>
+                      {[1, 2, 3, 4, 6, 8, 12, 20, 30].map((n) => <option key={n} value={n}>{n} {n === 1 ? "Spieltag" : "Spieltage"}</option>)}
+                    </select>
+                    <button className="lr-btn lr-btn-sm" id="mr-inj-add" disabled={!injNew.p} onClick={() => { setInjOwn(true); setInj([...injList, { t: injNew.t, p: injNew.p, dur: Number(injNew.dur) }]); setInjNew({ ...injNew, p: "" }); }}>Hinzufügen</button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -21913,6 +21992,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const [pick, setPick] = useState("");
   const [clock, setClock] = useState(null); // angezeigte Minute während einer laufenden Halbzeit
   const [ask, setAsk] = useState(false);
+  const [view, setView] = useState(() => (data.career && data.career.live ? "spiel" : "buero"));
   useEffect(() => {
     const h = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", h);
@@ -22037,7 +22117,8 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const setSquad = (fn) => setData((d) => {
     const se = d.active[at.id];
     const q = fn(se.squads[at.i]);
-    return { ...d, active: { ...d.active, [at.id]: { ...se, squads: se.squads.map((x, i) => (i === at.i ? q : x)), strengths: se.strengths.map((x, i) => (i === at.i ? squadStrength(q) : x)) } } };
+    const results = stampXI(se.results, fixtures, at.i, se.squads[at.i]);
+    return { ...d, active: { ...d.active, [at.id]: { ...se, results, squads: se.squads.map((x, i) => (i === at.i ? q : x)), strengths: se.strengths.map((x, i) => (i === at.i ? squadStrength(q) : x)) } } };
   });
 
   const half = (second) => {
@@ -22080,7 +22161,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
           const have = parsedResult(res, m, gi);
           if (have) { availRecord(run, se, at.id, m, gi, h, a, have[0], have[1]); return; }
           if (m === next.md && gi === next.gi) {
-            res[`${m}:${gi}`] = { h: String(hg), a: String(ag), sc: live.goals.map((g) => ({ t: g.t, p: g.p, m: g.m })) };
+            res[`${m}:${gi}`] = { h: String(hg), a: String(ag), sc: live.goals.map((g) => ({ t: g.t, p: g.p, m: g.m })), xi: { [home ? "h" : "a"]: live.xi } };
             availRecord(run, se, at.id, m, gi, h, a, hg, ag);
             return;
           }
@@ -22116,20 +22197,17 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const toggle = (name) => setSquad((q) => ({ ...q, p: q.p.map((p) => (p.n === name ? { ...p, b: !p.b } : p)) }));
   const from = Math.max(0, Math.min(table.length - 5, pos - 3));
 
-  return frame(
+  const tactics = (
     <>
-      <div className="lr-car-head">
-        <Logo name={c.club} />
-        <div><b>{c.club}</b><small>{at.lg.name} · {s.label} · Platz {pos} · Stärke {myStr}</small></div>
-        <div className="lr-car-trust" id="car-trust" data-v={c.trust}>
-          <small>Vertrauen {c.trust} %</small>
-          <div><i style={{ width: `${c.trust}%`, background: c.trust > 50 ? "#6FCF97" : c.trust > 25 ? "#E8B84A" : "#E06A5F" }} /></div>
-        </div>
-      </div>
-      <p className="lr-hint" id="car-goal">Saisonziel: {c.goal.text}</p>
-      <div className="lr-car-grid">
-        <div>
-          {next ? (
+              <div className="lr-car-tac" role="group" aria-label="Taktik">
+                {Object.entries(CAREER_TACTICS).map(([k, t]) => (
+                  <button key={k} className="lr-k-chip" id={`car-tac-${k}`} data-on={c.tactic === k ? "1" : "0"} disabled={locked} title={t.text} onClick={() => up((x) => ({ ...x, tactic: k }))}>{t.name}</button>
+                ))}
+              </div>
+              <p className="lr-hint">{CAREER_TACTICS[c.tactic].text}.</p>
+    </>
+  );
+  const matchCard = next && (
             <div className="lr-k-card" id="car-match">
               <small>{next.md + 1}. Spieltag · {home ? "Heimspiel" : "Auswärtsspiel"}</small>
               <div className="lr-car-vs">
@@ -22140,39 +22218,22 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
               {live && <p className="lr-car-min" id="car-min">{running ? `${clock}. Minute` : live.phase === 1 ? "Halbzeit" : "Abpfiff"}</p>}
               {last && <p className="lr-car-tor" key={`${last.m}${last.p}`}>TOOOR! {last.p} ({s.teams[last.t === "h" ? next.h : next.a]})</p>}
               {shown.length > 0 && <div className="lr-full-goals">{shown.map((g, i) => <span key={i} className="lr-full-goal" data-side={g.t}>⚽ {g.m}' {g.p}</span>)}</div>}
-              <div className="lr-car-tac" role="group" aria-label="Taktik">
-                {Object.entries(CAREER_TACTICS).map(([k, t]) => (
-                  <button key={k} className="lr-k-chip" id={`car-tac-${k}`} data-on={c.tactic === k ? "1" : "0"} disabled={locked} title={t.text} onClick={() => up((x) => ({ ...x, tactic: k }))}>{t.name}</button>
-                ))}
-              </div>
-              <p className="lr-hint">{CAREER_TACTICS[c.tactic].text}.</p>
+              {tactics}
               {problem && !locked && <p className="lr-car-warn" id="car-problem">{problem}</p>}
               {running ? <button className="lr-btn" id="car-skip" onClick={() => setClock(null)}>Überspringen</button>
                 : !live ? <button className="lr-btn lr-btn-p" id="car-kickoff" disabled={!!problem} onClick={kickOff}>Anpfiff</button>
                 : live.phase === 1 ? <button className="lr-btn lr-btn-p" id="car-second" disabled={!!problem} onClick={secondHalf}>2. Halbzeit</button>
                 : <button className="lr-btn lr-btn-p" id="car-finish" onClick={finish}>Weiter</button>}
             </div>
-          ) : (
+  );
+  const overCard = (
             <div className="lr-k-card" id="car-over">
               <b>Saison beendet: Platz {pos}.</b>
               <p>Schließe die Saison in der Liga ab („Saison abschließen“), dann geht deine Karriere hier weiter.</p>
               <button className="lr-btn lr-btn-p" id="car-goleague" onClick={() => onGoLeague(at.id)}>Zur Liga</button>
             </div>
-          )}
-          <div className="lr-k-card" id="car-inbox"><small>Postfach</small>{c.inbox.map((t, i) => <p key={i}>{t}</p>)}</div>
-          <div className="lr-k-card"><small>Tabelle</small>
-            {table.slice(from, from + 5).map((r, i) => (
-              <div className="lr-car-row" key={r.name} data-me={r.name === c.club ? "1" : "0"}><span>{from + i + 1}. {r.name}</span><b>{r.pts} Pkt</b></div>
-            ))}
-          </div>
-          {(c.games.length > 0 || c.done.length > 0) && (
-            <div className="lr-k-card" id="car-history"><small>Werdegang</small>
-              {c.done.map((e, i) => <div className="lr-car-row" key={`d${i}`}><span>{e.season} {e.club}: Platz {e.pos}</span><b>{e.ok ? "✅ Ziel erreicht" : "❌ verfehlt"}</b></div>)}
-              {c.games.slice(0, 6).map((g, i) => <div className="lr-car-row" key={i}><span>{g.md + 1}. Spieltag {g.home ? "gegen" : "bei"} {g.opp}</span><b>{g.mg}:{g.og} ({g.delta > 0 ? "+" : ""}{g.delta})</b></div>)}
-            </div>
-          )}
-        </div>
-        {next && (
+  );
+  const lineupCard = next && (
           <div className="lr-k-card" id="car-lineup">
             <small>Aufstellung ({xi.length}/{XI_SIZE}){live ? ` · Wechsel ${subs}/${CAREER_SUBS}` : ""}</small>
             <div className="lr-car-tac">
@@ -22193,8 +22254,72 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
               </div>
             ))}
           </div>
-        )}
+  );
+  const soon = (title, points) => (
+    <div className="lr-k-card lr-car-soon" id={`car-soon-${view}`}>
+      <b>{title} — kommt noch</b>
+      <ul>{points.map((p) => <li key={p}>{p}</li>)}</ul>
+    </div>
+  );
+  const views = {
+    buero: (
+      <div className="lr-car-grid">
+        <div>
+          {next ? (
+            <div className="lr-k-card" id="car-next">
+              <small>Nächstes Spiel · {next.md + 1}. Spieltag · {home ? "Heimspiel" : "Auswärtsspiel"}</small>
+              <div className="lr-car-row"><span><Logo name={opp} />{opp}</span><b>Stärke {oppStr}</b></div>
+              <button className="lr-btn lr-btn-p" id="car-go" onClick={() => setView("spiel")}>Zum Spiel</button>
+            </div>
+          ) : overCard}
+          <div className="lr-k-card" id="car-inbox"><small>Postfach</small>{c.inbox.map((t, i) => <p key={i}>{t}</p>)}</div>
+        </div>
+        <div>
+          <div className="lr-k-card"><small>Tabelle</small>
+            {table.slice(from, from + 5).map((r, i) => (
+              <div className="lr-car-row" key={r.name} data-me={r.name === c.club ? "1" : "0"}><span>{from + i + 1}. {r.name}</span><b>{r.pts} Pkt</b></div>
+            ))}
+          </div>
+        </div>
       </div>
+    ),
+    aufstellung: next ? <div className="lr-car-one">{lineupCard}<div className="lr-k-card"><small>Taktik</small>{tactics}</div></div> : overCard,
+    spiel: next ? <div className="lr-car-one">{matchCard}{live && live.phase === 1 && !running && lineupCard}</div> : overCard,
+    kader: (
+      <div className="lr-k-card" id="car-squad">
+        <small>Kader ({squad.p.length})</small>
+        {POSITIONS.flatMap((p) => squad.p.filter((x) => x.p === p).sort((a, b) => b.s - a.s)).map((x) => (
+          <div className="lr-car-row" key={x.n}><span>{x.n}{outSet.has(x.n) ? " 🩹" : ""} <em>{POS_NAMES[x.p]}, {ageOf(x)} J.</em></span><b>{x.s}</b></div>
+        ))}
+      </div>
+    ),
+    transfers: soon("Transfers", ["Spieler suchen und kaufen", "Eigene Spieler verkaufen oder verleihen", "Angebote anderer Vereine im Postfach", "Verträge und Laufzeiten"]),
+    finanzen: soon("Finanzen", ["Budget in Millionen", "Gehälter und Ablösen", "Einnahmen aus Zuschauern und Prämien"]),
+    laufbahn: c.games.length || c.done.length ? (
+            <div className="lr-k-card" id="car-history"><small>Werdegang</small>
+              {c.done.map((e, i) => <div className="lr-car-row" key={`d${i}`}><span>{e.season} {e.club}: Platz {e.pos}</span><b>{e.ok ? "✅ Ziel erreicht" : "❌ verfehlt"}</b></div>)}
+              {c.games.slice(0, 6).map((g, i) => <div className="lr-car-row" key={i}><span>{g.md + 1}. Spieltag {g.home ? "gegen" : "bei"} {g.opp}</span><b>{g.mg}:{g.og} ({g.delta > 0 ? "+" : ""}{g.delta})</b></div>)}
+            </div>
+    ) : <div className="lr-k-card">Noch keine Spiele. Hier steht später dein Werdegang.</div>,
+  };
+
+  return frame(
+    <>
+      <div className="lr-car-head">
+        <Logo name={c.club} />
+        <div><b>{c.club}</b><small>{at.lg.name} · {s.label} · Platz {pos} · Stärke {myStr}</small></div>
+        <div className="lr-car-trust" id="car-trust" data-v={c.trust}>
+          <small>Vertrauen {c.trust} %</small>
+          <div><i style={{ width: `${c.trust}%`, background: c.trust > 50 ? "#6FCF97" : c.trust > 25 ? "#E8B84A" : "#E06A5F" }} /></div>
+        </div>
+      </div>
+      <p className="lr-hint" id="car-goal">Saisonziel: {c.goal.text}</p>
+      <div className="lr-car-nav" role="tablist">
+        {[["buero", "Büro"], ["aufstellung", "Aufstellung"], ["spiel", "Spiel"], ["kader", "Kader"], ["transfers", "Transfers"], ["finanzen", "Finanzen"], ["laufbahn", "Laufbahn"]].map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={view === k} className="lr-k-chip" id={`car-tab-${k}`} data-on={view === k ? "1" : "0"} onClick={() => setView(k)}>{l}</button>
+        ))}
+      </div>
+      {views[view]}
     </>
   );
 }
