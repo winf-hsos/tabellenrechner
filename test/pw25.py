@@ -10,13 +10,18 @@ def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
 IDS = ("ll", "sd", "p1", "p2")
 RES = {"Celta Fortuna", "Real Sociedad B", "Bilbao Athletic", "Deportivo Fabril", "Atlético Madrileño", "Real Madrid Castilla", "Villarreal B"}
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-es").click(); pg.wait_for_timeout(300)
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
-    ok(tabs == ["La Liga", "Segunda División", "Primera Federación I", "Primera Federación II", "Copa del Rey", "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"], f"Spanien-Tabs: {tabs}")
+    ok(tabs == ["La Liga", "Segunda División", "Primera Federación I", "Primera Federación II", "Copa del Rey", "Europa", "Torjäger", "Kalender", "★ Mein Verein", "Nachrichten", "Vereine", "Historie"], f"Spanien-Tabs: {tabs}")
     soll = {"ll": ("La Liga", 70, 90, 20, 38), "sd": ("Segunda División", 65, 75, 22, 42), "p1": ("Primera Federación I", 55, 65, 20, 38), "p2": ("Primera Federación II", 55, 65, 20, 38)}
     for lid, (name, lo, hi, n, md) in soll.items():
         pg.locator(".lr-tab", has_text=name).first.click(); pg.wait_for_timeout(250)
@@ -73,7 +78,7 @@ with sync_playwright() as p:
     ok(opts == ["alle", "La Liga", "Segunda División", "Primera Federación I", "Primera Federación II", "Copa del Rey"], f"Kalender-Filter: {opts}")
     # Auf- und Abstieg
     for nm in ("La Liga", "Segunda División", "Primera Federación I", "Primera Federación II"):
-        pg.locator(".lr-tab", has_text=nm).first.click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(500)
+        pg.locator(".lr-tab", has_text=nm).first.click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(500)
     pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)
     pg.get_by_role("button", name="Alle spanischen Ligen mit Auf- und Abstieg").click(); pg.wait_for_timeout(1000)
     d = state(pg); nach = d["active"]

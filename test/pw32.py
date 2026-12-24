@@ -9,12 +9,17 @@ def ok(c, m):
 RL = ["rl_n", "rl_no", "rl_w", "rl_sw", "rl_by"]
 OL = []
 def state(pg): return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 1300, "height": 900})
     pg = ctx.new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     tabs = pg.locator(".lr-tabs .lr-tab").all_inner_texts()
     ok(not any(t.strip() in ("4. Liga", "5. Liga") for t in tabs), "keine 4./5. Liga")
     ok(pg.locator("#tab-rl").count() == 0 and pg.locator("#tab-ol").count() == 0, "Regionalligen und Oberligen nicht sichtbar")
@@ -52,7 +57,7 @@ with sync_playwright() as p:
     ctx.add_init_script("localStorage.getItem('ligarechner:v2')||localStorage.setItem('ligarechner:v2'," + json.dumps(old) + ")")
     pg = ctx.new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab"); pg.wait_for_timeout(500)
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab"); pg.wait_for_timeout(500)
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(900)
     m = state(pg)
     ok(all(i in m["active"] for i in ["bl1", "bl2", "bl3"] + RL + OL), "alter Stand: alle neuen Ligen angelegt")
@@ -65,10 +70,10 @@ with sync_playwright() as p:
     # Aufsteiger selbst wählen
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(700)
     for t in ["Bundesliga", "2. Bundesliga", "3. Liga"]:
-        pg.locator(".lr-tabs .lr-tab", has_text=t).first.click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(200)
+        pg.locator(".lr-tabs .lr-tab", has_text=t).first.click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(200)
     pg.locator(".lr-tabs .lr-tab", has_text="Historie").click()
     pg.get_by_role("button", name="Alle Ligen abschließen").click(); pg.wait_for_selector("select[aria-label='Aufsteiger 1']")
     ok(pg.locator("select[aria-label^='Aufsteiger']").count() == 4, "Dialog: vier Aufsteiger-Auswahlen")

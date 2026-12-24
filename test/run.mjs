@@ -28,13 +28,14 @@ await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 
 const btn = (txt, scope = document) => [...scope.querySelectorAll("button")].find((b) => b.textContent.trim() === txt);
 const click = async (el) => { if (!el) throw new Error("Button fehlt"); await act(async () => { el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); }); };
+const simRest = async () => { for (const d of [...document.querySelectorAll(".lr-dot")]) { await click(d); if ([...document.querySelectorAll(".lr-game input")].some((i) => i.value === "")) await click(btn("Spieltag simulieren")); } };
 const flush = async () => act(async () => { await new Promise((r) => setTimeout(r, 700)); });
 const tabs = () => [...document.querySelectorAll(".lr-tab")].map((b) => b.textContent.trim());
 const saved = () => JSON.parse(store["ligarechner:v2"] || "null");
 const ok = (c, m) => { console.log((c ? "OK   " : "FEHLER ") + m); if (!c) process.exitCode = 1; };
 
 if (which === "old") {
-  await click(btn("Rest der Saison")); await flush();
+  await simRest(); await flush();
   fs.writeFileSync("old-save.json", JSON.stringify(saved()));
   console.log("alter Stand gespeichert, Ligen:", Object.keys(saved().active));
   process.exit(0);
@@ -63,7 +64,7 @@ ok(!all.some((n) => /\sII$/.test(n) && RL.some((id) => d.active[id].teams.includ
 ok(DE_ALL.every((id) => d.active[id].squads.every((q) => q && q.p.length >= 16)), "alle Kader vorhanden");
 
 // Alle Ligen komplett simulieren
-for (const t of ["Bundesliga","2. Bundesliga","3. Liga"]) { await click(btn(t)); await click(btn("Rest der Saison")); }
+for (const t of ["Bundesliga","2. Bundesliga","3. Liga"]) { await click(btn(t)); await simRest(); }
 await flush();
 d = saved();
 const played = (id) => Object.keys(d.active[id].results).length;

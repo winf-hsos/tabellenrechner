@@ -12,7 +12,7 @@ def state(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1400, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ok(pg.locator("#real-tag").count() == 1, "Bundesliga läuft mit dem echten Spielplan (Kennzeichen)")
     body = pg.locator(".lr-grid").first.inner_text()
     ok("28.08" in body and "20:30" in body, "1. Spieltag: Freitag 28.08. 20:30")
@@ -34,10 +34,9 @@ with sync_playwright() as p:
     pg.locator(".lr-tabs .lr-tab", has_text="2. Bundesliga").click(); pg.wait_for_timeout(300)
     sp = pg.locator(".lr-tbl tbody tr").evaluate_all("rs => rs.map(r => Number(r.querySelectorAll('td')[3].textContent) || 0)")
     ok(len(sp) == 18 and sum(sp) == 2 * n2, f"Tabelle der 2. Bundesliga zählt {sum(sp)} Spielteilnahmen = 2 x {n2}")
-    # Alle Torschützen auslosen funktioniert auf echten Ergebnissen
-    pg.get_by_role("button", name="Alle Torschützen auslosen").click(); pg.wait_for_timeout(800)
+    # echte Ergebnisse kommen gleich mit Torschützen
     d = state(pg)
-    ok(all(len(v["sc"]) == int(v["h"]) + int(v["a"]) for v in d["active"]["bl2"]["results"].values()), "Torschützen für echte Ergebnisse auslosbar")
+    ok(all(len(v["sc"]) == int(v["h"]) + int(v["a"]) for v in d["active"]["bl2"]["results"].values()), "echte Ergebnisse haben Torschützen")
     # Neu auslosen -> kein echter Plan mehr; Knopf stellt ihn wieder her
     pg.get_by_role("button", name="Neu auslosen").click(); pg.wait_for_selector(".lr-modal")
     pg.locator(".lr-modal .lr-btn-p").click(); pg.wait_for_timeout(500)

@@ -4,7 +4,7 @@ import json
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={"width":1300,"height":900}).new_page()
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html")
+    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga")
     pg.wait_for_selector(".lr-tab"); pg.locator("#tab-euro").click()
     print("Vorschau CL:", pg.locator(".eu-list li").count(), "| DE:", pg.locator(".eu-list .eu-de").count())
     for c in ["el","ecl"]:

@@ -13,18 +13,24 @@ def ok(c, msg):
 def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
 def fixture_count(n): return (n - 1) * 2
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page()
     js = []
     pg.on("pageerror", lambda e: js.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ok(pg.locator("#sec-more option").count() == len(WORLD) + 1, f"Länderauswahl mit {len(WORLD)} weiteren Ländern")
     for c in WORLD:
         key = c["key"]; name = c["name"]
         pg.locator("#sec-more").select_option(key); pg.wait_for_timeout(300)
         tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
-        want = [l["name"] for l in c["leagues"]] + [c["cup"]["name"], "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"]
+        want = [l["name"] for l in c["leagues"]] + [c["cup"]["name"], "Europa", "Torjäger", "Kalender", "★ Mein Verein", "Nachrichten", "Vereine", "Historie"]
+        if c.get("noEuro"): want.remove("Europa")
         ok(tabs == want, f"{name}: Tabs {tabs}")
         for lg in c["leagues"]:
             pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.wait_for_timeout(250)
@@ -45,13 +51,14 @@ with sync_playwright() as p:
         # Euro-Teams mit eigenem Kader (Ligen ohne Weltdaten) teilen Namen nur bei echten Doppelungen
         ok(len(allnames) == len(set(allnames)), f"{name}: Spielernamen im Land eindeutig")
         ok(len(set(allnames) & other) == 0, f"{name}: keine Spieler doppelt in anderen Ländern")
-        # Europa
-        want_eu = {x: c["leagues"][0]["zones"][x] for x in ("cl", "el", "ecl")}
-        got = {x: sum(1 for t in d["euro"]["teams"][x] if t.get(key)) for x in ("cl", "el", "ecl")}
-        ok(got == want_eu or sum(got.values()) == 0, f"{name}: Euro-Startlisten {got} (Plätze {want_eu})")
-        pg.locator(f"#tab-{key}euro").click(); pg.wait_for_timeout(300)
-        shown = {x: pg.locator(f"[data-comp='{x}'] .eu-eng li").count() for x in ("cl", "el", "ecl")}
-        ok(shown == got, f"{name}: Tab Europa {shown}")
+        if not c.get("noEuro"):
+            # Europa
+            want_eu = {x: c["leagues"][0]["zones"].get(x, 0) for x in ("cl", "el", "ecl")}
+            got = {x: sum(1 for t in d["euro"]["teams"][x] if t.get(key)) for x in ("cl", "el", "ecl")}
+            ok(got == want_eu or sum(got.values()) == 0, f"{name}: Euro-Startlisten {got} (Plätze {want_eu})")
+            pg.locator(f"#tab-{key}euro").click(); pg.wait_for_timeout(300)
+            shown = {x: pg.locator(f"[data-comp='{x}'] .eu-eng li").count() for x in ("cl", "el", "ecl")}
+            ok(shown == got, f"{name}: Tab Europa {shown}")
         # Pokal
         pg.locator("#tab-cup").click(); pg.locator("#cup-start").click(); pg.wait_for_timeout(500)
         res = set(c["reserve"])
@@ -75,7 +82,7 @@ with sync_playwright() as p:
         ok(len(hist) == 1 and hist[0]["winner"] == champ, f"{name}: Pokal in der Historie, Sieger {champ}")
         # Saisonabschluss mit Auf- und Abstieg
         for lg in c["leagues"]:
-            pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(500)
+            pg.locator(".lr-tab", has_text=lg["name"]).first.click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(500)
         pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)
         pg.get_by_role("button", name="Alle Ligen des Landes mit Auf- und Abstieg").click(); pg.wait_for_timeout(1000)
         d2 = state(pg); nach = d2["active"]
@@ -84,17 +91,18 @@ with sync_playwright() as p:
         ok([len(nach[i]["teams"]) for i in ids] == [len(l["teams"]) for l in c["leagues"]], f"{name}: Ligagrößen bleiben")
         hist = {h["leagueId"]: h for h in d2["history"] if h["label"] == "2026/27" and h["leagueId"] in ids}
         tb = {i: [r["name"] for r in hist[i]["table"]] for i in ids}
-        mv = c["moves"][0]
-        below = [t for t in tb[ids[1]] if t not in res]
-        direct = below[:mv["up"]]
-        ok(all(t in nach[ids[0]]["teams"] for t in direct), f"{name}: Direktaufsteiger {direct}")
-        ups = [t for t in nach[ids[0]]["teams"] if t in tb[ids[1]]]
-        ok(len(ups) == mv["up"] + (1 if mv["po"] else 0) and not (set(ups) & res), f"{name}: {len(ups)} Aufsteiger, keine Reserve")
-        ok(set(tb[ids[0]][-len(ups):]) <= set(nach[ids[1]]["teams"]), f"{name}: {len(ups)} Absteiger in der zweiten Liga")
-        eu = {x: sorted(t["name"] for t in d2["euro"]["teams"][x] if t.get(key)) for x in ("cl", "el", "ecl")}
-        z = c["leagues"][0]["zones"]
-        exp = {"cl": sorted(tb[ids[0]][:z["cl"]]), "el": sorted(tb[ids[0]][z["cl"]:z["cl"] + z["el"]]), "ecl": sorted(tb[ids[0]][z["cl"] + z["el"]:z["cl"] + z["el"] + z["ecl"]])}
-        ok(eu == exp, f"{name}: Europapokal-Plätze aus der Tabelle {eu['cl']}")
+        if c["moves"]:
+            mv = c["moves"][0]
+            below = [t for t in tb[ids[1]] if t not in res]
+            direct = below[:mv["up"]]
+            ok(all(t in nach[ids[0]]["teams"] for t in direct), f"{name}: Direktaufsteiger {direct}")
+            ups = [t for t in nach[ids[0]]["teams"] if t in tb[ids[1]]]
+            ok(len(ups) == mv["up"] + (1 if mv["po"] else 0) and not (set(ups) & res), f"{name}: {len(ups)} Aufsteiger, keine Reserve")
+            ok(set(tb[ids[0]][-len(ups):]) <= set(nach[ids[1]]["teams"]), f"{name}: {len(ups)} Absteiger in der zweiten Liga")
+            eu = {x: sorted(t["name"] for t in d2["euro"]["teams"][x] if t.get(key)) for x in ("cl", "el", "ecl")}
+            z = c["leagues"][0]["zones"]
+            exp = {"cl": sorted(tb[ids[0]][:z["cl"]]), "el": sorted(tb[ids[0]][z["cl"]:z["cl"] + z["el"]]), "ecl": sorted(tb[ids[0]][z["cl"] + z["el"]:z["cl"] + z["el"] + z["ecl"]])}
+            ok(eu == exp, f"{name}: Europapokal-Plätze aus der Tabelle {eu['cl']}")
         # Saison durchspielen
         pg.locator("#playall-open").click()
         ok(name in pg.locator(".lr-modal h2").inner_text(), f"{name}: Dialog nennt das Land")

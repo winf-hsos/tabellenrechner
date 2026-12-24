@@ -18,7 +18,7 @@ def pruefe(d, wann):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     # erste Änderung, damit gespeichert wird; dann Stärken verändern und zurücksetzen
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(700)
     pruefe(json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')")), "frischer Start")
@@ -27,9 +27,10 @@ with sync_playwright() as p:
     pg.locator("#playall-open").click(); pg.locator("#playall-go").click(); pg.wait_for_timeout(2500)
     d = json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
     ok(set(d["active"]["bl1"]["strengths"]) <= vorwerte and max(d["active"]["bl1"]["strengths"]) >= 90, "nach einer Saison bleiben die Stärken unverändert")
+    alt = sorted(d["active"]["bl1"]["strengths"])
     pg.locator("#newstr-open").click(); pg.locator("#newstr-go").click(); pg.wait_for_timeout(600)
     d = json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
-    ok(max(d["active"]["bl1"]["strengths"]) != 95 or min(d["active"]["bl1"]["strengths"]) != 70, "nach dem Knopf „Neue Stärken“ weichen die Stärken ab (Drift)")
+    ok(sorted(d["active"]["bl1"]["strengths"]) != alt, "nach dem Knopf „Neue Stärken“ weichen die Stärken ab (Drift)")
     pg.locator("#reset-open").click()
     pg.locator(".lr-modal").get_by_role("button", name="Alles zurücksetzen").click(); pg.wait_for_timeout(900)
     d = json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))

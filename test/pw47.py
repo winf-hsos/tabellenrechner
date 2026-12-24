@@ -12,7 +12,7 @@ def state(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1400, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Saison durchspielen").first.click(); pg.wait_for_selector("#playall-go"); pg.locator("#playall-go").click(); pg.wait_for_timeout(3000)
     d = state(pg)
     bl1 = [h for h in d["history"] if h["leagueId"] == "bl1"][0]

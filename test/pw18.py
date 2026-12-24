@@ -8,11 +8,16 @@ def ok(c, m):
     if not c: errs.append(m)
 def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
-    pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(800)
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
+    pg.evaluate(SIM_REST); pg.wait_for_timeout(800)
     vor = state(pg)["active"]["bl1"]
     st0 = dict(zip(vor["teams"], vor["strengths"]))
     pg.get_by_role("button", name="Saison abschließen").click(); pg.wait_for_timeout(300)

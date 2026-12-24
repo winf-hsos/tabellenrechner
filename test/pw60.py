@@ -14,7 +14,7 @@ def state(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#ticker-open").click(); pg.wait_for_selector("#ticker")
     box = pg.locator("#ticker").bounding_box()
     ok(box["x"] == 0 and box["y"] == 0 and box["width"] >= 1290 and box["height"] >= 890, "Vollbild")

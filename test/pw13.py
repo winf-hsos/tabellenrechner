@@ -20,7 +20,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1000)
     raw=pg.evaluate("localStorage.getItem('ligarechner:v2')"); print("Bytes:", len(raw))
     pg2=ctx.new_page(); pg2.on("pageerror", lambda e: errs.append("NEU: "+str(e)))
-    pg2.goto(D+"index.html"); pg2.wait_for_selector(".lr-tab"); pg2.wait_for_timeout(500)
+    pg2.goto(D+"index.html#liga"); pg2.wait_for_selector(".lr-tab"); pg2.wait_for_timeout(500)
     pg2.get_by_text("Mannschaften & Kader").first.click()
     print("neue Version: erste Stärke:", pg2.locator("input.lr-team-str").first.input_value(), "| Logos:", pg2.locator(".lr-logo-pick img").count())
     pg2.keyboard.press("Escape"); pg2.locator("#tab-euro").click(); pg2.wait_for_timeout(300)

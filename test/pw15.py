@@ -9,7 +9,7 @@ def ok(c, m):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator(".lr-tab", has_text="2. Bundesliga").click()
     pg.get_by_role("button", name="Spieltag simulieren").first.click()
     pg.get_by_role("button", name="Nächster Spieltag").first.click()

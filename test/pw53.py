@@ -1,4 +1,4 @@
-# Berichte: Tabelle zum Spieltag, Spieltagsbericht, Rückblick in den Nachrichten
+# Berichte: Tabelle zum Spieltag, Rückblick in den Nachrichten
 import os, json
 from playwright.sync_api import sync_playwright
 D = "file://" + os.path.dirname(os.path.abspath(__file__)) + "/"
@@ -9,15 +9,8 @@ def ok(c, m):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
-    ok(pg.locator("#mdreport-open").is_disabled(), "ohne Ergebnisse ist der Spieltagsbericht gesperrt")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(300)
-    pg.locator("#mdreport-open").click(); pg.wait_for_selector("#mdreport-title")
-    t1 = pg.locator("#mdreport").inner_text(); print(t1)
-    ok("1. Spieltag" in pg.locator("#mdreport-title").inner_text() and pg.locator("#mdreport p").count() >= 3, "Spieltagsbericht mit Überschrift und mindestens 3 Absätzen")
-    ok("Tore in 9 Spielen" in t1 or "Tor in" in t1, "nennt Tore und Spiele")
-    ok("Tabellenspitze" in t1 or "Tabelle" in t1, "nennt die Tabellenspitze")
-    pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
     # 2. Spieltag: Bericht mit Veränderung
     pg.locator(".lr-nav").nth(1).click(); pg.wait_for_timeout(200)
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(300)

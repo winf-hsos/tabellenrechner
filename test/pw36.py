@@ -9,7 +9,7 @@ def ok(c, m):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ok(pg.locator("#logo-big").count() == 0, "zunächst keine Großansicht")
     pg.locator(".lr-tbl .lr-logo").first.click(); pg.wait_for_timeout(200)
     ok(pg.locator("#logo-big").count() == 1 and pg.locator("#logo-big img").evaluate("e => e.naturalWidth") > 0, "Logo in der Tabelle: Großansicht")

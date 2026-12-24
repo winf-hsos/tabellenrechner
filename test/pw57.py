@@ -13,7 +13,7 @@ ALL = ("bl1", "bl2", "bl3", "pl", "ll", "sa", "fl1", "nl1")
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); d0 = state(pg)
     names0 = sorted(p["n"] for id in ALL for q in d0["active"][id]["squads"] for p in q["p"])
     sizes0 = [len(q["p"]) for q in d0["active"]["bl1"]["squads"]]
@@ -35,7 +35,8 @@ with sync_playwright() as p:
     diffs = [p["s"] - all0[p["n"]]["s"] for p in all1 if p["n"] in all0]
     ok(max(diffs) <= 2 and min(diffs) >= -3, f"Entwicklung langsam: {min(diffs)} bis +{max(diffs)}")
     ok(sum(1 for x in diffs if x >= 2) < len(diffs) * 0.2, "nur wenige Spieler legen +2 zu")
-    young = [p for p in all1 if p["n"] not in all0 and p.get("a", 99) <= 19]
+    zug = {m["name"] for m in d1["transferLog"][0]["moves"]}
+    young = [p for p in all1 if p["n"] not in all0 and p["n"] not in zug and p.get("a", 99) <= 19]
     ok(len(young) >= 100 and all(p["a"] <= 19 and p["s"] <= 70 for p in young), f"{len(young)} neue Nachwuchsspieler (Alter ≤ 19)")
     ok(all(15 <= len(q["p"]) <= 25 for id in ALL for q in d1["active"][id]["squads"]), "Kader 15–25")
     lg = d1["transferLog"][0]; cs = {}

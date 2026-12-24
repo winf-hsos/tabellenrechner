@@ -10,15 +10,20 @@ def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
 def tabs(pg):
     return [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={"width": 1300, "height": 900}); pg = ctx.new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     de_tabs = tabs(pg)
-    ok(de_tabs[0] == "Bundesliga" and "DFB-Pokal" in de_tabs and "Europa" in de_tabs, f"Deutschland: {de_tabs}")
+    ok(de_tabs[0] == "Start" and de_tabs[1] == "Bundesliga" and "DFB-Pokal" in de_tabs and "Europa" in de_tabs, f"Deutschland: {de_tabs}")
     pg.locator("#sec-en").click(); pg.wait_for_timeout(300)
     en_tabs = tabs(pg)
-    ok(en_tabs[0] == "Premier League" and en_tabs[1:] == ["Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"], f"England: {en_tabs}")
+    ok(en_tabs[0] == "Premier League" and en_tabs[1:] == ["Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "★ Mein Verein", "Nachrichten", "Vereine", "Historie"], f"England: {en_tabs}")
     ok(pg.locator(".lr-tbl tbody tr").count() == 20, "Premier League hat 20 Mannschaften")
     ok(pg.locator(".lr-tbl tbody tr img.lr-logo").count() == 20, "alle 20 Klubs haben ein Logo")
     ok("38" in pg.locator(".lr-md-num").inner_text(), "38 Spieltage")
@@ -38,7 +43,7 @@ with sync_playwright() as p:
     ok(not (set(allnames) & de_names), "keine Spieler in England und Deutschland gleichzeitig")
     ok(max(pl["strengths"]) == 94 and min(pl["strengths"]) == 74, f"Stärken {min(pl['strengths'])}–{max(pl['strengths'])} (soll 74–94)")
     # Torjäger England
-    pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(900)
+    pg.evaluate(SIM_REST); pg.wait_for_timeout(900)
     pg.locator(".lr-tab", has_text="Torjäger").click(); pg.wait_for_timeout(300)
     heads = [h.strip() for h in pg.locator(".lr-top-h b").all_inner_texts()]
     ok(heads == ["Premier League", "Championship", "League One", "League Two", "FA Cup"], f"Torjäger England zeigt nur: {heads}")
@@ -90,6 +95,6 @@ with sync_playwright() as p:
     # Zurücksetzen: zurück nach Deutschland, England frisch
     pg.locator("#reset-open").click(); pg.locator(".lr-modal").get_by_role("button", name="Alles zurücksetzen").click(); pg.wait_for_timeout(900)
     d = state(pg)
-    ok(d["history"] == [] and d["active"]["pl"]["label"] == "2026/27" and tabs(pg)[0] == "Bundesliga", "Zurücksetzen: alles frisch, zurück in Deutschland")
+    ok(d["history"] == [] and d["active"]["pl"]["label"] == "2026/27" and tabs(pg)[1] == "Bundesliga", "Zurücksetzen: alles frisch, zurück in Deutschland")
     b.close()
 print("Fehler:", errs)

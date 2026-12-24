@@ -8,13 +8,18 @@ def ok(c, m):
     if not c: errs.append(m)
 def state(pg):
     return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
+SIM_REST = """async () => { const w = () => new Promise(r => setTimeout(r, 0));
+  for (const d of [...document.querySelectorAll('.lr-dot')]) { d.click(); await w();
+    if (![...document.querySelectorAll('.lr-game input')].some(i => i.value === '')) continue;
+    [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); } }"""
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-en").click(); pg.wait_for_timeout(300)
     tabs = [t.strip() for t in pg.locator(".lr-tab").all_inner_texts()]
-    ok(tabs == ["Premier League", "Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "Nachrichten", "Vereine", "Historie"], f"England-Tabs: {tabs}")
+    ok(tabs == ["Premier League", "Championship", "League One", "League Two", "FA Cup", "Europa", "Torjäger", "Kalender", "★ Mein Verein", "Nachrichten", "Vereine", "Historie"], f"England-Tabs: {tabs}")
     pg.locator("#tab-eneuro").click(); pg.wait_for_timeout(300)
     n = {c: pg.locator(f"[data-comp='{c}'] .eu-eng li").count() for c in ("cl", "el", "ecl")}
     ok(n == {"cl": 5, "el": 3, "ecl": 1}, f"englische Teilnehmer: {n}")
@@ -25,7 +30,7 @@ with sync_playwright() as p:
     stk = [int(x) for x in pg.locator("[data-comp='cl'] .eu-eng .eu-s").all_inner_texts()]
     ok(all(74 <= x <= 94 for x in stk), f"Stärken live aus der Premier League: {stk}")
     # Ergebnisse in England -> Hinweis auf die nächste Saison
-    pg.locator(".lr-tab", has_text="Premier League").click(); pg.get_by_role("button", name="Rest der Saison").click(); pg.wait_for_timeout(900)
+    pg.locator(".lr-tab", has_text="Premier League").click(); pg.evaluate(SIM_REST); pg.wait_for_timeout(900)
     pg.locator("#tab-eneuro").click(); pg.wait_for_timeout(300)
     nxt = pg.locator("[data-comp='cl'] .lr-hint").inner_text()
     ok("nächsten Saison" in nxt and nxt.count(",") == 4, f"CL-Hinweis nennt fünf Klubs: {nxt[:120]}")
@@ -52,6 +57,6 @@ with sync_playwright() as p:
     ok(len(state(pg)["active"]["pl"]["results"]) > 0, "Ergebnisse bleiben erhalten")
     # Deutsche Liga hat den Knopf unverändert
     pg.locator("#sec-de").click(); pg.get_by_role("button", name="Mannschaften & Kader").click(); pg.wait_for_timeout(300)
-    ok("EA FC 27" in pg.locator("#fifa-start").inner_text(), "Deutschland: Knopf Stärken nach EA FC 27 setzen")
+    ok(pg.locator("#fifa-start").count() == 0, "Deutschland: kein EA-FC-Knopf mehr")
     b.close()
 print("Fehler:", errs)

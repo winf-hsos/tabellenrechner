@@ -10,7 +10,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(); perr = []
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tbl")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tbl")
     pg.get_by_role("button", name="Spieltag simulieren").first.click(); pg.wait_for_timeout(400)
     pg.locator("#tbl-big-open").click(); pg.wait_for_selector("#tbl-big")
     ok(pg.locator("#tbl-big .lr-tbl-big tbody tr").count() == 18, "große Tabelle zeigt alle 18 Mannschaften")
@@ -25,7 +25,7 @@ with sync_playwright() as p:
     # Handy
     m = b.new_context(viewport={"width": 390, "height": 800}).new_page()
     m.on("pageerror", lambda e: perr.append(str(e)))
-    m.goto(D + "index.html"); m.wait_for_selector(".lr-tbl")
+    m.goto(D + "index.html#liga"); m.wait_for_selector(".lr-tbl")
     sw = m.evaluate("() => [document.documentElement.scrollWidth, innerWidth]")
     ok(sw[0] <= sw[1] + 1, f"Handy: Seite läuft nicht seitlich über ({sw[0]} von {sw[1]} px)")
     r = m.evaluate("() => { const h = document.querySelector('.lr-grid .lr-tbl th.c-pkt').getBoundingClientRect(); return [Math.round(h.right), innerWidth]; }")

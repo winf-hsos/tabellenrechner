@@ -9,9 +9,11 @@ def ok(c, m):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1300, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
-    for _ in range(3):
-        pg.locator("#sim-five").click(); pg.wait_for_timeout(500)
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
+    pg.evaluate("""async () => { const w = () => new Promise(r => setTimeout(r, 0));
+      for (let i = 0; i < 15; i++) { document.querySelectorAll('.lr-dot')[i].click(); await w();
+        [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Spieltag simulieren').click(); await w(); }
+      document.querySelectorAll('.lr-dot')[15].click(); }"""); pg.wait_for_timeout(500)
     # Vereinsseiten: gibt es Ausfälle?
     names = [t.inner_text() for t in pg.locator(".lr-tbl .lr-tl").all()][:18]
     found = 0; marked = 0

@@ -12,7 +12,7 @@ def state(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1400, "height": 1000}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#sec-cu").click(); pg.locator("#tab-cu-cups").click(); pg.wait_for_selector("#cup-new-name")
     pg.fill("#cup-new-name", "Weltpokal"); pg.locator("#cup-new-go").click(); pg.wait_for_selector("#cup-add-all")
     pg.locator("#cup-add-all").click(); pg.wait_for_timeout(600)

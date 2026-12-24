@@ -11,7 +11,7 @@ def state(pg):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_context(viewport={"width": 1300, "height": 900}).new_page()
-    pg.goto(D + "index.html"); pg.wait_for_selector(".lr-tab")
+    pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     pg.locator("#playall-open").click()
     ok("nicht rückgängig" in pg.locator(".lr-modal").inner_text(), "Rückfrage warnt vor dem Durchspielen")
     pg.get_by_role("button", name="Abbrechen").click(); pg.wait_for_timeout(300)

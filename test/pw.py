@@ -5,7 +5,7 @@ img="/mnt/user-data/attachments/ee8c3cea-868f-559b-99f4-b5534cd62ae6/09db1cf0-im
 with sync_playwright() as p:
     b=p.chromium.launch(); ctx=b.new_context(viewport={"width":1200,"height":900}); pg=ctx.new_page()
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if m.type=="error" else None)
-    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html")
+    pg.goto("file://"+os.path.dirname(os.path.abspath(__file__))+"/index.html#liga")
     pg.wait_for_selector(".lr-tab")
     pg.get_by_text("Mannschaften & Kader").first.click()
     # Zeile des FC Bayern finden
