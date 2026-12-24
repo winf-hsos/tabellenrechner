@@ -13600,9 +13600,24 @@ div.lr-name { display: flex; align-items: center; }
 .lr-car-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .lr-car-row[data-me="1"] { color: #E8C23C; }
 .lr-car-pos { margin: 8px 0 2px; font-size: 12px; color: var(--chalk-dim); }
-.lr-car-pl { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 7px 8px; margin-bottom: 3px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--chalk-dim); font: inherit; text-align: left; cursor: pointer; }
-.lr-car-pl[data-on="1"] { color: var(--chalk); background: var(--board-2); border-color: var(--line-2); }
-.lr-car-pl[data-out="1"] { color: #E06A5F; }
+.lr-car-str { margin: 4px 0 8px; font-weight: 700; }
+.lr-car-pitch { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 14px 4px; min-height: 420px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.55);
+  background: linear-gradient(transparent calc(50% - 1px), rgba(255,255,255,0.45) calc(50% - 1px), rgba(255,255,255,0.45) calc(50% + 1px), transparent calc(50% + 1px)), repeating-linear-gradient(#2f7a3f 0 52px, #2b7039 52px 104px); }
+.lr-car-line { display: flex; justify-content: space-evenly; gap: 2px; }
+.lr-car-pl { border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--chalk); font: inherit; cursor: pointer; }
+.lr-car-dot { display: flex; flex-direction: column; align-items: center; flex: 0 1 76px; min-width: 0; padding: 2px 0; border-color: transparent; color: #fff; text-shadow: 0 1px 2px #000; position: relative; }
+.lr-car-dot b { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #15211B; border: 2px solid #fff; }
+.lr-car-dot span { font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-car-dot i { position: absolute; top: -2px; right: 8px; font-style: normal; font-weight: 800; }
+.lr-car-bank { display: grid; grid-template-columns: 30px minmax(0, 1fr) 22px 36px; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; margin-bottom: 3px; text-align: left; }
+.lr-car-bank span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-car-bank i { font-style: normal; font-weight: 800; }
+.lr-car-bank small { color: var(--chalk-dim); }
+.lr-car-pl i[data-f="↑"] { color: #7CFC9A; }
+.lr-car-pl i[data-f="↓"] { color: #FF8A7A; }
+.lr-car-pl[data-wrong="1"] b { border-color: #E8B84A; color: #E8B84A; }
+.lr-car-pl[data-out="1"] { color: #FF8A7A; }
+.lr-car-pl[aria-pressed="true"] { outline: 3px solid #E8C23C; outline-offset: -1px; }
 .lr-car-pl:disabled { cursor: default; opacity: 0.6; }
 .lr-jubel { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: lr-jubel-weg 2.6s forwards; }
 .lr-jubel-in { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 24px 40px; border-radius: 18px; background: rgba(10,16,12,0.93); border: 3px solid var(--accent, #E8C23C); box-shadow: 0 0 60px rgba(0,0,0,0.8); animation: lr-jubel-rein 0.45s cubic-bezier(.2,1.8,.4,1); max-width: 92%; }
@@ -21954,12 +21969,20 @@ function careerGoal(s, i) {
   return { pos, text: `Mindestens Platz ${pos} erreichen` };
 }
 
-/** Beste Elf ohne Ausgefallene (reichen die Fitten nicht, spielen die Ausgefallenen doch). */
+/** Beste Elf: genau ein Torwart, Positionen nach Formation, Lücken mit den stärksten Feldspielern; Ausgefallene nur, wenn sonst niemand da ist. */
 function careerBestXI(squad, out) {
-  const fit = squad.p.filter((pl) => !out.has(pl.n));
-  if (fit.length < XI_SIZE) return autoLineup(squad);
-  const xi = new Set(startersOf(autoLineup({ ...squad, p: fit })).map((pl) => pl.n));
+  const want = formationNeed(squad.f);
+  const order = [...squad.p].sort((a, b) => (out.has(a.n) ? 1 : 0) - (out.has(b.n) ? 1 : 0) || (Number(b.s) || 0) - (Number(a.s) || 0));
+  const xi = new Set();
+  POSITIONS.forEach((pos) => order.filter((p) => p.p === pos && !out.has(p.n)).slice(0, want[pos]).forEach((p) => xi.add(p.n)));
+  if (!order.some((p) => p.p === "TW" && xi.has(p.n))) { const k = order.find((p) => p.p === "TW"); if (k) xi.add(k.n); }
+  order.forEach((p) => { if (xi.size < XI_SIZE && p.p !== "TW") xi.add(p.n); });
   return { ...squad, p: squad.p.map((pl) => ({ ...pl, b: !xi.has(pl.n) })) };
+}
+/** Ausgefallene in der Elf, für die ein fitter Ersatz auf der Bank sitzt (sonst dürfen sie angeschlagen spielen). */
+function careerHurt(squad, out) {
+  const bank = squad.p.filter((p) => p.b && !out.has(p.n));
+  return startersOf(squad).filter((p) => out.has(p.n) && bank.some((x) => (x.p === "TW") === (p.p === "TW")));
 }
 
 /** Eine Halbzeit: ein ganzes Spiel würfeln und jedes Tor mit halber Wahrscheinlichkeit behalten. */
@@ -21985,6 +22008,41 @@ function careerRate(c, label, leagueId, pos) {
   };
 }
 
+/** Form eines Spielers aus seinen letzten fünf Einsätzen in der Startelf (Sieg +1, Niederlage −1, jedes eigene Tor +1), Wert −1 … +1. */
+function careerForm(s, fixtures, idx, pl) {
+  let sum = 0, n = 0;
+  for (let md = fixtures.length - 1; md >= 0 && n < 5; md--) {
+    const gi = fixtures[md].findIndex(([h, a]) => h === idx || a === idx);
+    const res = gi < 0 ? null : parsedResult(s.results, md, gi);
+    if (!res) continue;
+    const side = fixtures[md][gi][0] === idx ? "h" : "a";
+    const r = s.results[`${md}:${gi}`];
+    const xi = r.xi && r.xi[side];
+    if (xi ? xi.indexOf(pl.n) < 0 : pl.b) continue;
+    const diff = side === "h" ? res[0] - res[1] : res[1] - res[0];
+    sum += Math.sign(diff) + (r.sc || []).filter((g) => g.t === side && g.p === pl.n).length;
+    n++;
+  }
+  return n ? Math.max(-1, Math.min(1, sum / n)) : 0;
+}
+const careerArrow = (v) => (v >= 0.6 ? "↑" : v <= -0.4 ? "↓" : "→");
+
+/** Die Elf in Reihen nach Formation (vorne zuerst); `wrong` = steht nicht auf seiner Position. */
+function careerRows(squad) {
+  const rows = FORMATIONS[squad.f] || FORMATIONS["4-4-2"];
+  const xi = startersOf(squad);
+  const keeper = xi.find((p) => p.p === "TW");
+  const field = POSITIONS.flatMap((pos) => xi.filter((p) => p !== keeper && p.p === pos));
+  let k = 0;
+  const lines = rows.map((count, i) => {
+    const want = i === 0 ? "ABW" : i === rows.length - 1 ? "ST" : "MF";
+    const line = field.slice(k, k + count).map((pl) => ({ pl, wrong: pl.p !== want }));
+    k += count;
+    return line;
+  });
+  return [...lines.reverse(), keeper ? [{ pl: keeper, wrong: false }] : []];
+}
+
 function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const c = data.career;
   const [sec, setSec] = useState("de");
@@ -21992,6 +22050,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const [pick, setPick] = useState("");
   const [clock, setClock] = useState(null); // angezeigte Minute während einer laufenden Halbzeit
   const [ask, setAsk] = useState(false);
+  const [sel, setSel] = useState(null); // angetippter Spieler in der Aufstellung
   const [view, setView] = useState(() => (data.career && data.career.live ? "spiel" : "buero"));
   useEffect(() => {
     const h = (e) => { if (e.key === "Escape") onClose(); };
@@ -22107,8 +22166,13 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const oppStr = next ? s.strengths[home ? next.a : next.h] : 0;
   const myStr = squadStrength(squad);
   const keepers = xi.filter((p) => p.p === "TW").length;
-  const hurt = xi.filter((p) => outSet.has(p.n));
+  const hurt = careerHurt(squad, outSet);
   const subs = live ? xi.filter((p) => live.xi.indexOf(p.n) < 0).length : 0;
+  const formOf = Object.fromEntries(squad.p.map((p) => [p.n, careerForm(s, fixtures, at.i, p)]));
+  const rows = careerRows(squad);
+  const wrong = rows.flat().filter((x) => x.wrong).length;
+  const formBonus = Math.round((xi.reduce((a, p) => a + formOf[p.n], 0) / (xi.length || 1)) * 15) / 10;
+  const posPenalty = wrong * 0.5;
   const problem = xi.length !== XI_SIZE ? `Die Elf hat ${xi.length} Spieler, es müssen ${XI_SIZE} sein.`
     : keepers !== 1 ? "Genau ein Torwart muss in der Elf stehen."
     : hurt.length ? `Nicht einsatzfähig: ${hurt.map((p) => p.n).join(", ")}.`
@@ -22126,7 +22190,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
     const surprise = data.surpriseBias == null ? 1 : Number(data.surpriseBias);
     const oi = home ? next.a : next.h;
     const oq = s.squads[oi];
-    const mine = { str: myStr, tilt: formationTilt(squad.f) + CAREER_TACTICS[c.tactic].tilt, q: squad, out: outSet };
+    const mine = { str: myStr + formBonus - posPenalty, tilt: formationTilt(squad.f) + CAREER_TACTICS[c.tactic].tilt, q: squad, out: outSet };
     const them = { str: s.strengths[oi] - availPenalty(av, oq, next.md), tilt: formationTilt(oq.f), q: oq, out: availOutSet(av, oq, next.md) };
     const [H, A] = home ? [mine, them] : [them, mine];
     return careerHalf(H.str, A.str, H.tilt, A.tilt, H.q, A.q, H.out, A.out, drawShare, surprise, second);
@@ -22194,7 +22258,32 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const running = clock != null;
   const last = shown.filter((g) => running && clock - g.m >= 0 && clock - g.m < 4).slice(-1)[0];
   const locked = running || (live && live.phase === 2);
-  const toggle = (name) => setSquad((q) => ({ ...q, p: q.p.map((p) => (p.n === name ? { ...p, b: !p.b } : p)) }));
+  // Zwei Spieler antippen: Elf ↔ Bank tauscht die Plätze, innerhalb einer Position die Seiten.
+  const tap = (name) => {
+    const x = squad.p.find((p) => p.n === sel);
+    const y = squad.p.find((p) => p.n === name);
+    if (!x || x.n === name) { setSel(x ? null : name); return; }
+    if ((x.b && y.b) || (!x.b && !y.b && x.p !== y.p)) { setSel(name); return; }
+    if ((x.b && outSet.has(x.n)) || (y.b && outSet.has(y.n))) { setSel(name); return; }
+    setSel(null);
+    setSquad((q) => {
+      const i = q.p.findIndex((p) => p.n === x.n);
+      const j = q.p.findIndex((p) => p.n === name);
+      const p = [...q.p];
+      p[i] = { ...q.p[j], b: q.p[i].b };
+      p[j] = { ...q.p[i], b: q.p[j].b };
+      return { ...q, p };
+    });
+  };
+  const player = (x, wrongPos) => (
+    <button key={x.n} className={x.b ? "lr-car-pl lr-car-bank" : "lr-car-pl lr-car-dot"} data-player={x.n} data-on={x.b ? "0" : "1"} data-out={outSet.has(x.n) ? "1" : "0"} data-wrong={wrongPos ? "1" : "0"} aria-pressed={sel === x.n}
+      disabled={locked} onClick={() => tap(x.n)} title={`${x.n} · ${POS_NAMES[x.p]} · Stärke ${x.s}`}>
+      <b>{x.s}</b>
+      <span>{x.b ? x.n : lastName(x.n)}{outSet.has(x.n) ? " 🩹" : ""}</span>
+      <i data-f={careerArrow(formOf[x.n])} aria-label="Form">{careerArrow(formOf[x.n])}</i>
+      {x.b && <small>{x.p}</small>}
+    </button>
+  );
   const from = Math.max(0, Math.min(table.length - 5, pos - 3));
 
   const tactics = (
@@ -22242,17 +22331,13 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
               </select>
               <button className="lr-btn lr-btn-sm" id="car-best" disabled={!!live || running} onClick={() => setSquad((q) => careerBestXI(q, outSet))}>Beste Elf</button>
             </div>
-            <p className="lr-hint">Antippen wechselt zwischen Elf und Bank.</p>
-            {POSITIONS.map((p) => (
-              <div key={p}>
-                <div className="lr-car-pos">{POS_LABEL[p]}</div>
-                {squad.p.filter((x) => x.p === p).sort((a, b) => (a.b === b.b ? b.s - a.s : a.b ? 1 : -1)).map((x) => (
-                  <button key={x.n} className="lr-car-pl" data-player={x.n} data-on={x.b ? "0" : "1"} data-out={outSet.has(x.n) ? "1" : "0"} disabled={locked || (x.b && outSet.has(x.n))} onClick={() => toggle(x.n)}>
-                    <span>{x.b ? "○" : "●"} {x.n}{outSet.has(x.n) ? " 🩹" : ""}</span><b>{x.s}</b>
-                  </button>
-                ))}
-              </div>
-            ))}
+            <p className="lr-hint">Zwei Spieler antippen, um sie zu tauschen.</p>
+            <p className="lr-car-str" id="car-str">Elf {myStr} · Form {formBonus >= 0 ? "+" : "−"}{Math.abs(formBonus).toLocaleString("de-DE")}{wrong ? ` · ${wrong} auf falscher Position −${posPenalty.toLocaleString("de-DE")}` : ""}</p>
+            <div className="lr-car-pitch" id="car-pitch">
+              {rows.map((line, n) => <div className="lr-car-line" key={n}>{line.map((x) => player(x.pl, x.wrong))}</div>)}
+            </div>
+            <div className="lr-car-pos">Bank</div>
+            {POSITIONS.flatMap((p) => squad.p.filter((x) => x.b && x.p === p).sort((a, b) => b.s - a.s)).map((x) => player(x, false))}
           </div>
   );
   const soon = (title, points) => (

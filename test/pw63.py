@@ -1,5 +1,5 @@
 # Manager-Karriere: Vereinswahl, Aufstellung, zwei Halbzeiten, Vertrauen, Saisonende, Entlassung
-import os, json
+import os, json, re
 from playwright.sync_api import sync_playwright
 D = "file://" + os.path.dirname(os.path.abspath(__file__)) + "/"
 errs = []
@@ -24,21 +24,28 @@ with sync_playwright() as p:
         pg.locator(f"#car-tab-{k}").click()
         ok(pg.locator(f"#car-tab-{k}").get_attribute("aria-selected") == "true", f"Bereich {k} öffnet")
     pg.locator("#car-best").click()
-    first = pg.locator('.lr-car-pl[data-on="1"]').first; name = first.get_attribute("data-player"); first.click()
-    pg.locator("#car-tab-spiel").click()
-    ok(pg.locator("#car-kickoff").is_disabled() and pg.locator("#car-problem").count() == 1, "10 Spieler: kein Anpfiff")
+    on = lambda n: pg.locator(f'.lr-car-pl[data-player="{n}"]').get_attribute("data-on")
+    def tap(n): pg.locator(f'.lr-car-pl[data-player="{n}"]').click()
+    ok(pg.locator("#car-pitch .lr-car-pl").count() == 11 and pg.locator(".lr-car-bank").count() >= 4, "11 auf dem Feld, Rest auf der Bank")
+    dot = pg.locator('#car-pitch .lr-car-pl').first.get_attribute("data-player")   # Sturm
+    bank = pg.locator('.lr-car-bank[data-out="0"]').filter(has=pg.locator("small", has_text=re.compile("^MF$"))).first.get_attribute("data-player")
+    tap(dot); tap(bank)
+    ok(on(dot) == "0" and on(bank) == "1", f"Tausch: {bank} für {dot}")
+    ok("falscher Position" in pg.locator("#car-str").inner_text() and pg.locator('#car-pitch [data-wrong="1"]').count() >= 1, "falsche Position kostet Stärke: " + pg.locator("#car-str").inner_text())
+    tap(bank); tap(dot); ok(on(dot) == "1" and "falscher" not in pg.locator("#car-str").inner_text(), "zurückgetauscht")
+    pg.locator("#car-formation").select_option("3-5-2"); ok([pg.locator("#car-pitch .lr-car-line").nth(i).locator("button").count() for i in range(4)] == [2, 5, 3, 1], "Formation 3-5-2 auf dem Feld")
+    pg.locator("#car-tab-spiel").click(); ok(pg.locator("#car-kickoff").is_enabled(), "spielbereit")
     pg.locator("#car-tab-aufstellung").click()
-    pg.locator(f'.lr-car-pl[data-player="{name}"]').click(); pg.locator("#car-tab-spiel").click(); ok(pg.locator("#car-kickoff").is_enabled(), "wieder 11")
     pg.locator("#car-tac-off").click(); ok(state(pg)["career"]["tactic"] == "off", "Taktik gemerkt")
     before = state(pg)["active"]["bl3"]["results"]
-    pg.locator("#car-kickoff").click(); pg.wait_for_timeout(1200)
+    pg.locator("#car-tab-spiel").click(); pg.locator("#car-kickoff").click(); pg.wait_for_timeout(1200)
     ok("Minute" in pg.locator("#car-min").inner_text(), "Uhr läuft"); pg.locator("#car-skip").click()
     ok("Halbzeit" in pg.locator("#car-min").inner_text(), "Halbzeit")
     pg.locator("#car-close").click(); pg.locator("#career-open").click()
     ok(pg.locator("#car-second").count() == 1, "Halbzeit bleibt nach Schließen erhalten")
-    out = pg.locator('.lr-car-pl[data-on="1"]:not([disabled])').last.get_attribute("data-player")
-    pg.locator(f'.lr-car-pl[data-player="{out}"]').click()
-    inn = [n for n in (e.get_attribute("data-player") for e in pg.locator('.lr-car-pl[data-on="0"]:not([disabled])').all()) if n != out][-1]; pg.locator(f'.lr-car-pl[data-player="{inn}"]').click()
+    out = pg.locator('#car-pitch .lr-car-pl[data-out="0"]').first.get_attribute("data-player")
+    inn = pg.locator('.lr-car-bank[data-out="0"]').filter(has=pg.locator("small", has_text=re.compile("^ST$"))).first.get_attribute("data-player")
+    pg.locator(f'.lr-car-pl[data-player="{out}"]').click(); pg.locator(f'.lr-car-pl[data-player="{inn}"]').click()
     ok("WECHSEL 1/5" in pg.locator("#car-lineup").inner_text().upper(), "Wechsel in der Pause wird gezählt")
     pg.locator("#car-second").click(); pg.locator("#car-skip").click()
     score = pg.locator("#car-score").inner_text(); pg.locator("#car-finish").click()
@@ -48,8 +55,8 @@ with sync_playwright() as p:
     ok(f"{g['mg']}:{g['og']}" in (score, score[::-1]) and d["career"]["trust"] == 60 + g["delta"], f"Ergebnis {score}, Vertrauen {d['career']['trust']}")
     q = s["squads"][s["teams"].index(club)]
     ok(not [x for x in q["p"] if x["n"] == out][0]["b"], "Aufstellung nach dem Spiel wiederhergestellt")
+    pg.locator("#car-tab-aufstellung").click(); ok(pg.locator('#car-pitch i[data-f="↑"], #car-pitch i[data-f="↓"]').count() >= 0 and pg.locator("#car-pitch i").count() == 11, "Form wird angezeigt: " + pg.locator("#car-str").inner_text()); pg.screenshot(path="car.png"); pg.locator("#car-tab-spiel").click()
     ok("2. SPIELTAG" in pg.locator("#car-match").inner_text().upper(), "weiter zum 2. Spieltag")
-    pg.screenshot(path="car.png")
     pg.locator("#car-tab-spiel").click(); print(pg.locator("#car-match").inner_text().replace("\n"," | ")[:400])
     for i in range(60):
         if pg.locator("#car-over").count() or pg.locator("#car-fired").count(): break
@@ -61,14 +68,13 @@ with sync_playwright() as p:
     # Entlassung
     pg.locator("#car-close").click(); pg.wait_for_timeout(2500); d = state(pg)
     d["career"]["trust"] = 0; d["career"]["fired"] = True
-    pg.evaluate("s => localStorage.setItem('ligarechner:v2', s)", json.dumps(d)); pg.reload(); pg.wait_for_selector(".lr-tab")
-    print("nach Reload:", state(pg)["career"]["fired"], state(pg)["career"]["trust"])
+    pg.add_init_script("if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('ligarechner:v2', " + json.dumps(json.dumps(d)) + "); }"); pg.reload(); pg.wait_for_selector(".lr-tab")
     pg.locator("#career-open").click(); ok(pg.locator("#car-fired").count() == 1 and pg.locator("#car-start").count() == 1, "Entlassung: neuen Verein suchen")
     pg.locator("#car-sec").select_option("us"); pg.locator("#car-start").click(); pg.wait_for_selector("#car-go")
     ok(state(pg)["career"]["trust"] == 60 and "MLS" in pg.locator(".lr-car-head").inner_text(), "neuer Job in der MLS")
     pg.set_viewport_size({"width": 390, "height": 800}); pg.wait_for_timeout(200)
     ok(pg.evaluate("() => document.querySelector('.lr-car-body').scrollWidth <= 390"), "passt aufs Handy")
-    pg.screenshot(path="car_h.png")
+    pg.locator("#car-tab-aufstellung").click(); pg.screenshot(path="car_h.png")
     pg.locator("#car-quit").click(); pg.locator("#car-quit-yes").click(); ok(state(pg)["career"] is None, "Karriere beenden")
     ok(not perr, f"keine JS-Fehler {perr[:2]}")
     b.close()
