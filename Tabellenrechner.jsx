@@ -13635,6 +13635,11 @@ div.lr-name { display: flex; align-items: center; }
 .lr-car-tor { text-align: center; font-size: 24px; font-weight: 800; color: #E8C23C; margin: 6px 0; animation: lr-jubel-rein 0.45s; }
 .lr-car-tac { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .lr-car-warn { color: #E8B84A; }
+.lr-car-answer { display: block; width: 100%; text-align: left; margin-bottom: 6px; white-space: normal; }
+.lr-car-answer em { display: block; font-style: normal; font-size: 12px; color: var(--chalk-dim); }
+.lr-car-job { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.lr-car-job > span { flex: 1; min-width: 0; }
+.lr-car-job em { display: block; font-style: normal; font-size: 12px; color: var(--chalk-dim); }
 .lr-car-deal { display: grid; grid-template-columns: minmax(0, 1fr) 24px 92px 84px; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .lr-car-deal em { display: block; font-style: normal; font-size: 12px; color: var(--chalk-dim); }
 .lr-car-deal > span { min-width: 0; }
@@ -22110,7 +22115,7 @@ function careerRate(c, label, leagueId, pos, n) {
   const ok = pos <= c.goal.pos;
   const trust = Math.max(0, Math.min(100, c.trust + (ok ? 20 : -25)));
   return {
-    ...c, rated: label, trust, fired: trust <= CAREER_FIRE,
+    ...c, rated: label, trust, fired: trust <= CAREER_FIRE, rep: clampRep((c.rep || 0) + (ok ? 8 : -8) + (pos === 1 ? 10 : 0)),
     done: [{ season: label, club: c.club, leagueId, pos, goal: c.goal.text, ok }, ...c.done].slice(0, 50),
     inbox: [ok ? `Saisonziel erreicht: Platz ${pos}. Der Vorstand ist begeistert!` : `Saisonziel verfehlt: Platz ${pos} (Ziel: ${c.goal.text}).`, ...c.inbox].slice(0, 8),
   };
@@ -22347,6 +22352,48 @@ function CareerMarket({ data, setData, at, locked }) {
   );
 }
 
+/* Karriere: Ruf, Jobangebote, Büro. */
+const clampRep = (v) => Math.max(0, Math.min(100, Math.round(v)));
+const careerStartRep = (str) => Math.max(5, Math.min(70, Math.round((Number(str) - 50) * 1.2)));
+const PRESS = [
+  { key: "mutig", text: "Wir spielen auf Sieg.", hint: "Sieg: Vertrauen +3, sonst −3", delta: (p) => (p === 3 ? 3 : -3) },
+  { key: "vorsichtig", text: "Der Gegner ist stark, wir sind vorbereitet.", hint: "Niederlage: Vertrauen +2, Sieg −1", delta: (p) => (p === 0 ? 2 : p === 3 ? -1 : 0) },
+  { key: "still", text: "Kein Kommentar.", hint: "keine Wirkung", delta: () => 0 },
+];
+
+/** Vereine, die bei diesem Ruf anfragen: stärker als bisher, wenn der Ruf das hergibt. */
+function careerJobs(data, c, n) {
+  const own = findClub(data, c.club);
+  const now = own ? Number(own.s.strengths[own.i]) : 0;
+  const max = 55 + (c.rep || 0) * 0.45;
+  const all = [];
+  SECTION_KEYS.filter((k) => k !== "cu" && k !== "nt" && COUNTRY[k]).forEach((k) => COUNTRY[k].leagues.forEach((l) => {
+    const se = data.active[l.id];
+    if (se) se.teams.forEach((club, i) => { const str = Number(se.strengths[i]); if (club !== c.club && str <= max) all.push({ club, str, league: l.name, land: COUNTRY[k].name }); });
+  }));
+  let pool = all.filter((x) => x.str >= Math.max(max - 10, now - 2));
+  if (!pool.length) pool = all.sort((a, b) => b.str - a.str).slice(0, 20);
+  const out = [];
+  while (out.length < n && pool.length) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  return out;
+}
+
+/** Neuen Vertrag unterschreiben; Werdegang und Ruf bleiben. */
+function careerSign(d, club) {
+  const at = findClub(d, club);
+  if (!at) return null;
+  const se = at.s;
+  const goal = careerGoal(se, at.i);
+  const offen = makeFixtures(se.teams.length, se.seed).some((round, md) => round.some(([h, a], gi) => (h === at.i || a === at.i) && !parsedResult(se.results, md, gi)));
+  const old = d.career;
+  return {
+    club, season: se.label, goal, trust: 60, tactic: "bal", live: null, rated: offen ? null : se.label, offersFor: offen ? null : se.label, fired: false,
+    games: [], done: old ? old.done : [], rep: old && old.rep != null ? clampRep(old.rep - (old.fired ? 10 : 0)) : careerStartRep(se.strengths[at.i]),
+    jobs: [], talk: null, press: null, ...careerFunds(se.squads[at.i]),
+    inbox: [`Willkommen bei ${club}! Der Vorstand erwartet: ${goal.text}.`, ...(old ? old.inbox : [])].slice(0, 8),
+  };
+}
+
 function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const c = data.career;
   const [sec, setSec] = useState("de");
@@ -22378,6 +22425,21 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   useEffect(() => {
     if (c && s && !c.fired && c.money == null) up((x) => ({ ...x, ...careerFunds(s.squads[at.i]) }));
   }, [c && c.club, c && c.money == null, !!s]);
+
+  useEffect(() => {
+    if (c && s && !c.fired && c.rep == null) up((x) => ({ ...x, rep: careerStartRep(s.strengths[at.i]), jobs: [] }));
+  }, [c && c.club, c && c.rep == null, !!s]);
+
+  // Nach einer erfüllten Saison melden sich andere Vereine
+  useEffect(() => {
+    const e = c && c.done[0];
+    if (!c || c.fired || c.rep == null || !c.rated || c.offersFor === c.rated || !e || e.season !== c.rated || e.club !== c.club) return;
+    setData((d) => {
+      const x = d.career;
+      const jobs = e.ok ? careerJobs(d, x, 3) : [];
+      return { ...d, career: { ...x, offersFor: x.rated, jobs, inbox: jobs.length ? [`📨 ${jobs.length} Vereine wollen dich als Trainer (im Büro).`, ...x.inbox].slice(0, 8) : x.inbox } };
+    });
+  }, [c && c.rated, c && c.rep == null]);
 
   // Saisonende bewerten und in eine neue Saison übernehmen
   useEffect(() => {
@@ -22441,16 +22503,8 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
     const clubs = data.active[league.id].teams.map((name, i) => ({ name, str: data.active[league.id].strengths[i] })).filter((x) => !c || x.name !== c.club).sort((a, b) => b.str - a.str);
     const club = clubs.some((x) => x.name === pick) ? pick : clubs[0].name;
     const start = () => {
-      setData((d) => {
-        const se = d.active[league.id];
-        const goal = careerGoal(se, se.teams.indexOf(club));
-        return { ...d, career: {
-          club, season: se.label, goal, trust: 60, tactic: "bal", live: null, rated: null, fired: false,
-          games: [], done: d.career ? d.career.done : [],
-          inbox: [`Willkommen bei ${club}! Der Vorstand erwartet: ${goal.text}.`],
-          ...careerFunds(se.squads[se.teams.indexOf(club)]),
-        } };
-      });
+      setData((d) => ({ ...d, career: careerSign(d, club) }));
+      setView("buero");
       setPick("");
     };
     return frame(
@@ -22536,7 +22590,8 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
     const og = home ? ag : hg;
     const points = mg > og ? 3 : mg === og ? 1 : 0;
     const expected = Math.max(0.3, Math.min(2.6, 1.4 + (myStr - oppStr + (home ? 3 : -3)) * 0.09));
-    const delta = Math.max(-12, Math.min(12, Math.round((points - expected) * 5)));
+    const press = c.press && c.press.md === next.md && c.press.season === s.label ? PRESS.find((p) => p.key === c.press.key) : null;
+    const delta = Math.max(-12, Math.min(12, Math.round((points - expected) * 5))) + (press ? press.delta(points) : 0);
     setData((d) => {
       const se = d.active[at.id];
       const res = { ...se.results };
@@ -22575,8 +22630,11 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
         const buyers = pl ? se.teams.filter((t, i) => t !== x.club && se.squads[i].p.length < 25 && se.strengths[i] >= pl.s - 6) : [];
         if (buyers.length) offer = { p: pl.n, club: buyers[Math.floor(Math.random() * buyers.length)], sum: runde(marketValue(pl) * (1 + Math.random() * 0.4)) };
       }
-      x = { ...x, offer };
       const trust = Math.max(0, Math.min(100, x.trust + delta));
+      const ruf = clampRep((x.rep == null ? careerStartRep(se.strengths[at.i]) : x.rep) + (points === 3 ? 1 : points === 0 ? -1 : 0));
+      // gelegentlich fragt mitten in der Saison ein anderer Verein an
+      const jobs = ruf >= 40 && trust >= 65 && Math.random() < 0.08 ? careerJobs(d, { ...x, rep: ruf }, 1) : [];
+      x = { ...x, offer, rep: ruf, jobs, press: null };
       const verdict = trust <= CAREER_FIRE ? "Der Vorstand zieht die Reißleine."
         : delta >= 5 ? `Starke Leistung gegen ${opp}! Der Vorstand ist zufrieden.` : delta <= -5 ? `Enttäuschend gegen ${opp}. Der Vorstand erwartet mehr.` : null;
       return {
@@ -22587,6 +22645,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
           games: [{ season: se.label, md: next.md, opp, home, mg, og, delta }, ...x.games].slice(0, 60),
           inbox: [
             ...liveEvents.filter((e) => e.k === "verl" && e.t === (home ? "h" : "a")).map((e) => `🩹 ${e.p} ist verletzt und fällt ${e.dur === 1 ? "einen Spieltag" : `${e.dur} Spieltage`} aus.`),
+            ...(jobs.length ? [`📨 ${jobs[0].club} will dich als Trainer (im Büro).`] : []),
             ...(offer ? [`💶 ${offer.club} bietet ${fmtMio(offer.sum)} für ${offer.p} (unter „Transfers“).`] : []),
             ...(verdict ? [verdict] : []), ...x.inbox,
           ].slice(0, 8),
@@ -22711,6 +22770,52 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
               <button className="lr-btn lr-btn-p" id="car-go" onClick={() => setView("spiel")}>Zum Spiel</button>
             </div>
           ) : overCard}
+          {next && !live && (
+            <div className="lr-k-card" id="car-press">
+              <small>Pressekonferenz vor dem {next.md + 1}. Spieltag</small>
+              {c.press && c.press.md === next.md && c.press.season === s.label
+                ? <p>Du hast gesagt: „{(PRESS.find((p) => p.key === c.press.key) || PRESS[2]).text}“</p>
+                : <>
+                    <p>„Wie gehen Sie in das Spiel gegen {opp}?“</p>
+                    {PRESS.map((p) => (
+                      <button key={p.key} className="lr-btn lr-car-answer" data-press={p.key} onClick={() => up((x) => ({ ...x, press: { key: p.key, md: next.md, season: s.label }, inbox: [`🎙️ Presse: „${x.club}-Trainer vor dem Spiel: ${p.text}“`, ...x.inbox].slice(0, 8) }))}>
+                        {p.text}<em>{p.hint}</em>
+                      </button>
+                    ))}
+                  </>}
+            </div>
+          )}
+          <div className="lr-k-card" id="car-board">
+            <small>Vorstandsgespräch (einmal je Saison)</small>
+            {c.talk === s.label ? <p>Für diese Saison hast du schon mit dem Vorstand gesprochen.</p> : (
+              <>
+                <button className="lr-btn lr-car-answer" id="car-board-money" disabled={!!live || c.money == null} onClick={() => up((x) => {
+                  const ja = Math.random() * 100 < x.trust;
+                  const sum = runde(Math.max(0.5, x.base * 4));
+                  const y = ja ? careerBook(x, "Zusatzbudget vom Vorstand", sum) : x;
+                  return { ...y, talk: s.label, trust: Math.max(0, x.trust - 5), inbox: [ja ? `💼 Der Vorstand gibt dir ${fmtMio(sum)} extra.` : "💼 Der Vorstand lehnt mehr Geld ab.", ...x.inbox].slice(0, 8) };
+                })}>Mehr Geld fordern<em>Chance {c.trust} %, kostet 5 Vertrauen</em></button>
+                <button className="lr-btn lr-car-answer" id="car-board-goal" disabled={!!live} onClick={() => up((x) => {
+                  const ja = x.trust >= 70;
+                  const pos = Math.min(s.teams.length - 1, x.goal.pos + 2);
+                  return { ...x, talk: s.label, trust: Math.max(0, x.trust - (ja ? 8 : 4)), goal: ja ? { pos, text: `Mindestens Platz ${pos} erreichen` } : x.goal,
+                    inbox: [ja ? `💼 Neues Saisonziel: Mindestens Platz ${pos}.` : "💼 Der Vorstand bleibt beim Saisonziel.", ...x.inbox].slice(0, 8) };
+                })}>Leichteres Saisonziel erbitten<em>klappt ab 70 Vertrauen</em></button>
+              </>
+            )}
+          </div>
+          {!!(c.jobs && c.jobs.length) && (
+            <div className="lr-k-card" id="car-jobs">
+              <small>Jobangebote</small>
+              {c.jobs.map((j) => (
+                <div className="lr-car-job" key={j.club}>
+                  <Logo name={j.club} /><span><b>{j.club}</b><em>{j.league} ({j.land}) · Stärke {j.str}</em></span>
+                  <button className="lr-btn lr-btn-sm lr-btn-p" data-job={j.club} disabled={!!live} onClick={() => setData((d) => { const y = careerSign(d, j.club); return y ? { ...d, career: y } : d; })}>Annehmen</button>
+                </div>
+              ))}
+              <button className="lr-btn lr-btn-sm" id="car-jobs-no" onClick={() => up((x) => ({ ...x, jobs: [] }))}>Alle ablehnen</button>
+            </div>
+          )}
           <div className="lr-k-card" id="car-inbox"><small>Postfach</small>{c.inbox.map((t, i) => <p key={i}>{t}</p>)}</div>
         </div>
         <div>
@@ -22750,11 +22855,11 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
       </div>
     ),
     laufbahn: c.games.length || c.done.length ? (
-            <div className="lr-k-card" id="car-history"><small>Werdegang</small>
+            <div className="lr-k-card" id="car-history"><small>Werdegang · Ruf {c.rep || 0} von 100 · Meistertitel {c.done.filter((e) => e.pos === 1).length}</small>
               {c.done.map((e, i) => <div className="lr-car-row" key={`d${i}`}><span>{e.season} {e.club}: Platz {e.pos}</span><b>{e.ok ? "✅ Ziel erreicht" : "❌ verfehlt"}</b></div>)}
               {c.games.slice(0, 6).map((g, i) => <div className="lr-car-row" key={i}><span>{g.md + 1}. Spieltag {g.home ? "gegen" : "bei"} {g.opp}</span><b>{g.mg}:{g.og} ({g.delta > 0 ? "+" : ""}{g.delta})</b></div>)}
             </div>
-    ) : <div className="lr-k-card">Noch keine Spiele. Hier steht später dein Werdegang.</div>,
+    ) : <div className="lr-k-card">Ruf {c.rep || 0} von 100. Noch keine Spiele, hier steht später dein Werdegang.</div>,
   };
 
   return frame(
