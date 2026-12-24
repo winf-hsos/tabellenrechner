@@ -11841,7 +11841,7 @@ function freshData() {
     const sn = newSeason(l.teams, l.teams.map((n) => TEAM_START[n]), "2026/27", defaultStart(l.id, "2026/27"));
     active[l.id] = canRealSchedule(sn, l.id) ? applyRealSchedule(sn, l.id, false) : sn;
   });
-  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], eternalBase: {}, startStr: null, tickers: {}, clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
+  return { active, custom: { leagues: [], clubs: [] }, cups: [], conquest: null, career: null, tips: { players: [], matches: [] }, syncOthers: false, cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, tourn: null, nationStr: {}, news: [], transferLog: [], eternalBase: {}, startStr: null, tickers: {}, clubInfo: {}, playerInfo: {}, matchInfo: {}, favorites: [], history: [], drawBias: 0, surpriseBias: 1, realSquads: [...REAL_NAMES], logos: {}, euro: freshEuro(),
     regional: [] };
 }
 
@@ -11910,6 +11910,7 @@ function normalize(d0) {
   out.cups = normCups(d.cups);
   out.tips = normTips(d.tips);
   out.syncOthers = !!d.syncOthers;
+  out.career = d.career && d.career.club && d.career.goal ? { tactic: "bal", live: null, rated: null, fired: false, games: [], done: [], inbox: [], trust: 60, ...d.career } : null;
   out.conquest = d.conquest || null; // die Eroberungskarte gibt es nicht mehr, alte Daten bleiben nur erhalten
   out.custom.leagues.forEach((l) => {
     const s = d.active[l.id];
@@ -13569,6 +13570,61 @@ div.lr-name { display: flex; align-items: center; }
 .lr-full { position: fixed; inset: 0; z-index: 90; background: var(--bg); color: var(--chalk); display: flex; flex-direction: column; overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .lr-full-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 2px solid var(--accent); position: sticky; top: 0; background: var(--bg); z-index: 2; }
 .lr-full-bar h2 { margin: 0; font-size: 20px; }
+.lr-car-body { flex: 1; overflow: auto; padding: 14px 16px 30px; }
+.lr-car-start { max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.lr-car-start label { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.lr-car-start select { flex: 0 1 320px; min-width: 0; }
+.lr-car-pick { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 20px; }
+.lr-car-pick .lr-logo { width: 72px; height: 72px; object-fit: contain; }
+.lr-car-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.lr-car-head .lr-logo { width: 56px; height: 56px; object-fit: contain; }
+.lr-car-head small { display: block; color: var(--chalk-dim); }
+.lr-car-trust { margin-left: auto; min-width: 180px; }
+.lr-car-trust div { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.lr-car-trust i { display: block; height: 100%; }
+.lr-car-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.lr-car-grid > * { min-width: 0; }
+@media (max-width: 760px) { .lr-car-grid { grid-template-columns: minmax(0, 1fr); } }
+.lr-car-vs { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 8px; align-items: center; text-align: center; margin: 8px 0; }
+.lr-car-vs span { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.lr-car-vs .lr-logo { width: 48px; height: 48px; margin: 0; object-fit: contain; }
+.lr-car-vs strong { font-size: 40px; }
+.lr-car-min { text-align: center; font-weight: 700; margin: 4px 0; }
+.lr-car-tor { text-align: center; font-size: 24px; font-weight: 800; color: #E8C23C; margin: 6px 0; animation: lr-jubel-rein 0.45s; }
+.lr-car-tac { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.lr-car-warn { color: #E8B84A; }
+.lr-car-stats { text-align: center; margin: 4px 0; color: var(--chalk-dim); }
+.lr-car-feed { max-height: 240px; overflow: auto; border-top: 1px solid var(--line); margin-bottom: 8px; }
+.lr-car-feed div { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.lr-car-feed small { min-width: 30px; color: var(--chalk-dim); }
+.lr-car-feed div[data-k="tor"] { color: #E8C23C; font-weight: 700; }
+.lr-car-feed div[data-k="chance"] { color: var(--chalk-dim); }
+.lr-car-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+.lr-car-one { max-width: 640px; margin: 0 auto; }
+.lr-car-body .lr-car-row .lr-logo { width: 22px; height: 22px; margin: 0 6px 0 0; vertical-align: middle; }
+.lr-car-row em { color: var(--chalk-dim); font-style: normal; font-size: 12px; }
+.lr-car-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.lr-car-row[data-me="1"] { color: #E8C23C; }
+.lr-car-pos { margin: 8px 0 2px; font-size: 12px; color: var(--chalk-dim); }
+.lr-car-str { margin: 4px 0 8px; font-weight: 700; }
+.lr-car-pitch { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 14px 4px; min-height: 420px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.55);
+  background: linear-gradient(transparent calc(50% - 1px), rgba(255,255,255,0.45) calc(50% - 1px), rgba(255,255,255,0.45) calc(50% + 1px), transparent calc(50% + 1px)), repeating-linear-gradient(#2f7a3f 0 52px, #2b7039 52px 104px); }
+.lr-car-line { display: flex; justify-content: space-evenly; gap: 2px; }
+.lr-car-pl { border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--chalk); font: inherit; cursor: pointer; }
+.lr-car-dot { display: flex; flex-direction: column; align-items: center; flex: 0 1 76px; min-width: 0; padding: 2px 0; border-color: transparent; color: #fff; text-shadow: 0 1px 2px #000; position: relative; }
+.lr-car-dot b { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #15211B; border: 2px solid #fff; }
+.lr-car-dot span { font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-car-dot i { position: absolute; top: -2px; right: 8px; font-style: normal; font-weight: 800; }
+.lr-car-bank { display: grid; grid-template-columns: 30px minmax(0, 1fr) 22px 36px; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; margin-bottom: 3px; text-align: left; }
+.lr-car-bank span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-car-bank i { font-style: normal; font-weight: 800; }
+.lr-car-bank small { color: var(--chalk-dim); }
+.lr-car-pl i[data-f="↑"] { color: #7CFC9A; }
+.lr-car-pl i[data-f="↓"] { color: #FF8A7A; }
+.lr-car-pl[data-wrong="1"] b { border-color: #E8B84A; color: #E8B84A; }
+.lr-car-pl[data-out="1"] { color: #FF8A7A; }
+.lr-car-pl[aria-pressed="true"] { outline: 3px solid #E8C23C; outline-offset: -1px; }
+.lr-car-pl:disabled { cursor: default; opacity: 0.6; }
 .lr-jubel { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: lr-jubel-weg 2.6s forwards; }
 .lr-jubel-in { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 24px 40px; border-radius: 18px; background: rgba(10,16,12,0.93); border: 3px solid var(--accent, #E8C23C); box-shadow: 0 0 60px rgba(0,0,0,0.8); animation: lr-jubel-rein 0.45s cubic-bezier(.2,1.8,.4,1); max-width: 92%; }
 .lr-jubel-in > b { font-size: clamp(46px, 9vw, 110px); line-height: 1; letter-spacing: 2px; color: #E8C23C; }
@@ -14548,6 +14604,7 @@ export default function Tabellenrechner() {
   const [euMd, setEuMd] = useState({ cl: 0, el: 0, ecl: 0 });
   const [modal, setModal] = useState(null);
   const [tickerAt, setTickerAt] = useState(null);
+  const [careerOpen, setCareerOpen] = useState(false);
   const [evDrift, setEvDrift] = useState(true);
   const [m3, setM3] = useState(null);
   const [kstack, setKstack] = useState([]);
@@ -15314,7 +15371,7 @@ export default function Tabellenrechner() {
         };
         if (canRealSchedule(active[id], id)) active[id] = applyRealSchedule(active[id], id, false);
       });
-      return applyStartStrengths({ ...d, active, conquest: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], eternalBase: {}, tickers: {}, euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } });
+      return applyStartStrengths({ ...d, active, conquest: null, career: null, cups: (d.cups || []).map((c) => ({ ...c, run: null, edition: 1 })), cup: null, facup: null, copa: null, coppa: null, coupe: null, ...WORLD_CUP_NULLS, history: [], eternalBase: {}, tickers: {}, euro: { ...d.euro, runs: { cl: null, el: null, ecl: null } } });
     });
     setMd(ZERO_MD);
     setCupRound(0);
@@ -15439,6 +15496,7 @@ export default function Tabellenrechner() {
               </select>
               </>
             )}
+            <button className="lr-sec-btn" id="career-open" onClick={() => setCareerOpen(true)}>👔 Karriere</button>
             <button className="lr-sec-btn" id="sec-cu" data-on={section === "cu" ? "1" : "0"} onClick={() => switchSection("cu")}>Eigene Ligen</button>
             <button className="lr-sec-btn" id="sec-nt" data-on={section === "nt" ? "1" : "0"} onClick={() => switchSection("nt")}><Flag cc="UN" />Länderspiele</button>
             <SearchBox data={data} />
@@ -15716,7 +15774,10 @@ export default function Tabellenrechner() {
       {tab === "start" && <StartPage
         onTicker={(liga) => { goLeague(liga); openTicker(liga, nextMatchday(liga)); }}
         onTable={goLeague}
-        onHome={() => { setSection("de"); setTab("home"); }} />}
+        onHome={() => { setSection("de"); setTab("home"); }}
+        onCareer={() => setCareerOpen(true)} />}
+      {careerOpen && <CareerScreen data={data} setData={setData} onClose={() => setCareerOpen(false)}
+        onGoLeague={(id) => { setCareerOpen(false); setSection(sectionOfLeagueId(id)); setTab(id); }} />}
       {tab === "home" && <HomeTab data={data} setData={setData} />}
       {tab === "news" && <NewsTab data={data} section={section} onNew={(d) => setEditor(d)} />}
       {tab === "clubs" && <ClubsTab data={data} section={section} />}
@@ -19671,17 +19732,45 @@ function availPenalty(av, squad, md) {
   return Math.min(10, pen);
 }
 /** Ein gespieltes Spiel in den Stand eintragen: Karten → Sperren, Verletzungen. */
+/** Kader mit der Elf, die bei diesem Spiel auf dem Platz stand (`result.xi`), damit späteres Umstellen Karten und Verletzungen nicht neu auslost. */
+function squadAt(squad, result, side) {
+  const xi = result && result.xi && result.xi[side];
+  return xi && squad ? { ...squad, p: squad.p.map((pl) => ({ ...pl, b: xi.indexOf(pl.n) < 0 })) } : squad;
+}
+/** Allen schon gespielten Partien von Mannschaft `idx`, die noch keine Elf haben, die jetzige Elf mitgeben. */
+function stampXI(results, fixtures, idx, squad) {
+  const names = startersOf(squad).map((pl) => pl.n);
+  const out = { ...results };
+  fixtures.forEach((round, md) => round.forEach(([h, a], gi) => {
+    const side = h === idx ? "h" : a === idx ? "a" : null;
+    const r = out[`${md}:${gi}`];
+    if (side && r && parsedResult(out, md, gi) && !(r.xi && r.xi[side])) out[`${md}:${gi}`] = { ...r, xi: { ...r.xi, [side]: names } };
+  }));
+  return out;
+}
+/** Verletzungen einer Partie: selbst eingestellt (`result.inj`, `[]` = keine) oder, ohne Angabe, ausgelost. */
+function matchInjuries(s, leagueId, md, gi, h, a, hg, ag, out) {
+  const r = s.results[`${md}:${gi}`];
+  if (r && Array.isArray(r.inj)) return r.inj;
+  return drawInjuries(squadAt(s.squads[h], r, "h"), squadAt(s.squads[a], r, "a"), matchKey(leagueId, s.label, md, gi), hg, ag, out);
+}
+/** Karten einer Partie: im Karriere-Ticker gefallen (`result.cards`) oder, ohne Angabe, ausgelost. */
+function matchCards(s, leagueId, md, gi, h, a, hg, ag, out) {
+  const r = s.results[`${md}:${gi}`];
+  if (r && Array.isArray(r.cards)) return r.cards;
+  return drawCards(squadAt(s.squads[h], r, "h"), squadAt(s.squads[a], r, "a"), matchKey(leagueId, s.label, md, gi), hg, ag, out);
+}
 function availRecord(av, s, leagueId, md, gi, h, a, hg, ag) {
   const key = matchKey(leagueId, s.label, md, gi);
   const out = { h: availOutSet(av, s.squads[h], md), a: availOutSet(av, s.squads[a], md) };
-  drawCards(s.squads[h], s.squads[a], key, hg, ag, out).forEach((c) => {
+  matchCards(s, leagueId, md, gi, h, a, hg, ag, out).forEach((c) => {
     if (c.k === "gelb") {
       av.yel[c.p] = (av.yel[c.p] || 0) + 1;
       if (av.yel[c.p] % 5 === 0) availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelb" });
     } else if (c.k === "gelbrot") availAdd(av, c.p, { from: md + 1, to: md + 1, why: "gelbrot" });
     else availAdd(av, c.p, { from: md + 1, to: md + 2, why: "rot" });
   });
-  drawInjuries(s.squads[h], s.squads[a], key, hg, ag, out).forEach((x) => availAdd(av, x.p, { from: md + 1, to: md + x.dur, why: "verl" }));
+  matchInjuries(s, leagueId, md, gi, h, a, hg, ag, out).forEach((x) => availAdd(av, x.p, { from: md + 1, to: md + x.dur, why: "verl" }));
 }
 /** Stand vor Spieltag `md` (0-basiert) aus den vorhandenen Ergebnissen der Liga-Saison. */
 function availBefore(s, leagueId, md, fx) {
@@ -19750,7 +19839,7 @@ function buildMatchReport(data, leagueId, md, gi) {
   });
   goals.sort((x, y) => x.m - y.m);
   const cards = [
-    ...drawCards(s.squads[h], s.squads[a], key, hg, ag, fehl),
+    ...matchCards(s, leagueId, md, gi, h, a, hg, ag, fehl),
     ...(Array.isArray(info.events) ? info.events.map((e) => ({ k: e.k, t: e.t, p: e.p, m: Number(e.m) || 0 })) : []),
   ].sort((x, y) => x.m - y.m);
 
@@ -19875,6 +19964,9 @@ function buildMatchReport(data, leagueId, md, gi) {
   if (facts.length) paragraphs.push(`${facts.join(". ")}.`);
 
   const title = resultHeadline({ h: home, a: away, hg, ag });
+  matchInjuries(s, leagueId, md, gi, h, a, hg, ag, fehl).forEach((x) => {
+    paragraphs.push(`Bitter für ${x.t === "h" ? home : away}: ${x.p} verletzte sich und fällt ${x.dur === 1 ? "einen Spieltag" : `${x.dur} Spieltage`} aus.`);
+  });
   return { title, paragraphs, teaser: paragraphs[0], text: paragraphs.join("\n\n"), home, away, hg, ag };
 }
 
@@ -20378,6 +20470,8 @@ function MatchModal({ data, setData, at, onClose }) {
   const [events, setEvents] = useState(Array.isArray(saved.events) ? saved.events : []);
   const [card, setCard] = useState({ t: "h", p: "", m: "", k: "gelb" });
   const [flash, setFlash] = useState("");
+  const [injOwn, setInjOwn] = useState(false);
+  const [injNew, setInjNew] = useState({ t: "h", p: "", dur: "2" });
   if (!pair) return (<Modal onClose={onClose}><div className="lr-k"><h2>Spielbericht</h2><p className="lr-hint">Dieses Spiel wurde nicht gefunden.</p><div className="lr-modal-foot"><button className="lr-btn" onClick={onClose}>Schließen</button></div></div></Modal>);
   const [h, a] = pair;
   const home = s.teams[h];
@@ -20395,14 +20489,23 @@ function MatchModal({ data, setData, at, onClose }) {
   const timeline = [
     ...goals.map((g) => ({ kind: "tor", t: g.t, p: g.p, m: g.m || 0 })),
     ...events.map((e, i) => ({ kind: e.k, t: e.t, p: e.p, m: Number(e.m) || 0, i })),
-    ...(res ? drawCards(sqH, sqA, key, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
+    ...(res ? matchCards(s, at.leagueId, md, gi, h, a, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()).map((e) => ({ kind: e.k, t: e.t, p: e.p, m: e.m, auto: true })) : []),
   ].sort((x, y) => x.m - y.m);
   let sh = 0;
   let sa = 0;
   timeline.forEach((e) => { if (e.kind === "tor") { if (e.t === "h") sh++; else sa++; e.score = `${sh}:${sa}`; } });
 
   const persist = (patch) => setData((d) => ({ ...d, matchInfo: { ...(d.matchInfo || {}), [key]: { ...((d.matchInfo || {})[key] || {}), ...patch } } }));
-  const saveInfo = () => { persist({ ...info }); setFlash("Gespeichert."); setTimeout(() => setFlash(""), 1800); };
+  const injList = res ? matchInjuries(s, at.leagueId, md, gi, h, a, res[0], res[1], (() => { const av0 = availBefore(s, at.leagueId, md, fx); return { h: availOutSet(av0, sqH, md), a: availOutSet(av0, sqA, md) }; })()) : [];
+  const injSet = resRaw && Array.isArray(resRaw.inj);
+  const injMode = !injSet ? "auto" : resRaw.inj.length || injOwn ? "own" : "none";
+  // `null` = wieder auslosen
+  const setInj = (list) => setData((d) => {
+    const se = d.active[at.leagueId];
+    const { inj, ...rest } = se.results[`${md}:${gi}`] || {};
+    return { ...d, active: { ...d.active, [at.leagueId]: { ...se, results: { ...se.results, [`${md}:${gi}`]: list ? { ...rest, inj: list } : rest } } } };
+  });
+  const saveInfo = () => { setFlash("Gespeichert."); setTimeout(() => setFlash(""), 1800); };
   const addCard = () => {
     if (!card.p) return;
     const next = [...events, { ...card, m: Number(card.m) || 0 }];
@@ -20479,6 +20582,43 @@ function MatchModal({ data, setData, at, onClose }) {
                   <button className="lr-btn lr-btn-sm lr-btn-p" id="mr-report-publish" onClick={publish}>Als Artikel veröffentlichen</button>
                 </div>
               </article>
+            )}
+            {res && (
+              <div className="lr-k-card" id="mr-inj">
+                <small>Verletzungen in diesem Spiel</small>
+                <select className="lr-jump" id="mr-inj-mode" aria-label="Verletzungen" value={injMode} onChange={(e) => {
+                  const v = e.target.value;
+                  setInjOwn(v === "own");
+                  setInj(v === "auto" ? null : v === "none" ? [] : injList);
+                }}>
+                  <option value="auto">Automatisch auslosen</option>
+                  <option value="none">Keine Verletzungen</option>
+                  <option value="own">Selbst eintragen</option>
+                </select>
+                {injList.length === 0 && <p className="lr-hint">Niemand verletzt.</p>}
+                {injList.map((x, i) => (
+                  <div className="lr-k-row" key={i} data-inj={x.p}>
+                    <span>🩹 {x.p} <em>({x.t === "h" ? home : away})</em></span>
+                    <b>{x.dur} {x.dur === 1 ? "Spieltag" : "Spieltage"}
+                      {injMode === "own" && <button className="lr-k-x" title="Verletzung entfernen" onClick={() => { setInjOwn(true); setInj(injList.filter((_, k) => k !== i)); }}>×</button>}</b>
+                  </div>
+                ))}
+                {injMode === "own" && (
+                  <div className="lr-k-addcard">
+                    <select className="lr-jump" id="mr-inj-t" aria-label="Mannschaft" value={injNew.t} onChange={(e) => setInjNew({ ...injNew, t: e.target.value, p: "" })}>
+                      <option value="h">{home}</option><option value="a">{away}</option>
+                    </select>
+                    <select className="lr-jump" id="mr-inj-p" aria-label="Spieler" value={injNew.p} onChange={(e) => setInjNew({ ...injNew, p: e.target.value })}>
+                      <option value="">Spieler wählen</option>
+                      {playersOf(injNew.t === "h" ? sqH : sqA).filter((p) => !injList.some((x) => x.p === p.n)).map((p) => <option key={p.n} value={p.n}>{p.n}</option>)}
+                    </select>
+                    <select className="lr-jump" id="mr-inj-dur" aria-label="Ausfalldauer" value={injNew.dur} onChange={(e) => setInjNew({ ...injNew, dur: e.target.value })}>
+                      {[1, 2, 3, 4, 6, 8, 12, 20, 30].map((n) => <option key={n} value={n}>{n} {n === 1 ? "Spieltag" : "Spieltage"}</option>)}
+                    </select>
+                    <button className="lr-btn lr-btn-sm" id="mr-inj-add" disabled={!injNew.p} onClick={() => { setInjOwn(true); setInj([...injList, { t: injNew.t, p: injNew.p, dur: Number(injNew.dur) }]); setInjNew({ ...injNew, p: "" }); }}>Hinzufügen</button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -21820,6 +21960,546 @@ function LiveTicker({ games, season, fixtures, mdIdx, onClose, onFinish }) {
   );
 }
 
+/* ---------------- Manager-Karriere ---------------- */
+// Ein Verein, ein Spielstand: `data.career`. Die Karriere lebt in derselben Saison wie der Rest der App (Ergebnisse,
+// Kader, Tabelle). Pro Spieltag: Aufstellung und Taktik wählen, zwei Halbzeiten, danach laufen die anderen Spiele.
+// Der Vorstand gibt ein Saisonziel vor; sinkt das Vertrauen auf 10, wird man entlassen.
+
+const CAREER_TACTICS = { def: { name: "Defensiv", tilt: -0.18, text: "Wenige Tore auf beiden Seiten" }, bal: { name: "Ausgeglichen", tilt: 0, text: "Normales Spiel" }, off: { name: "Offensiv", tilt: 0.18, text: "Mehr Tore vorne und hinten" } };
+const CAREER_FIRE = 10;
+const CAREER_SUBS = 5;
+
+function careerGoal(s, i) {
+  const n = s.teams.length;
+  const rank = 1 + s.strengths.filter((v) => Number(v) > Number(s.strengths[i])).length;
+  if (rank === 1) return { pos: 1, text: "Meister werden" };
+  if (rank <= 4) return { pos: 4, text: "Unter die ersten 4 kommen" };
+  if (rank <= n / 2) return { pos: Math.ceil(n / 2), text: `In der oberen Hälfte bleiben (Platz 1–${Math.ceil(n / 2)})` };
+  const pos = Math.min(n - 1, rank + 2, n - 3);
+  return { pos, text: `Mindestens Platz ${pos} erreichen` };
+}
+
+/** Beste Elf: genau ein Torwart, Positionen nach Formation, Lücken mit den stärksten Feldspielern; Ausgefallene nur, wenn sonst niemand da ist. */
+function careerBestXI(squad, out) {
+  const want = formationNeed(squad.f);
+  const order = [...squad.p].sort((a, b) => (out.has(a.n) ? 1 : 0) - (out.has(b.n) ? 1 : 0) || (Number(b.s) || 0) - (Number(a.s) || 0));
+  const xi = new Set();
+  POSITIONS.forEach((pos) => order.filter((p) => p.p === pos && !out.has(p.n)).slice(0, want[pos]).forEach((p) => xi.add(p.n)));
+  if (!order.some((p) => p.p === "TW" && xi.has(p.n))) { const k = order.find((p) => p.p === "TW"); if (k) xi.add(k.n); }
+  order.forEach((p) => { if (xi.size < XI_SIZE && p.p !== "TW") xi.add(p.n); });
+  return { ...squad, p: squad.p.map((pl) => ({ ...pl, b: !xi.has(pl.n) })) };
+}
+/** Ausgefallene in der Elf, für die ein fitter Ersatz auf der Bank sitzt (sonst dürfen sie angeschlagen spielen). */
+function careerHurt(squad, out) {
+  const bank = squad.p.filter((p) => p.b && !out.has(p.n));
+  return startersOf(squad).filter((p) => out.has(p.n) && bank.some((x) => (x.p === "TW") === (p.p === "TW")));
+}
+
+/** Eine Halbzeit: ein ganzes Spiel würfeln und jedes Tor mit halber Wahrscheinlichkeit behalten. */
+function careerHalf(strH, strA, tiltH, tiltA, squadH, squadA, outH, outA, drawShare, surprise, second) {
+  const full = simulateMatch(strH, strA, false, drawShare, surprise, tiltH, tiltA);
+  const thin = (k) => { let n = 0; for (let i = 0; i < k; i++) if (Math.random() < 0.5) n++; return n; };
+  const min = () => (second ? 46 : 1) + Math.floor(Math.random() * 45);
+  const goals = [
+    ...goalScorers(squadH, thin(full[0]), outH).map((p) => ({ t: "h", p, m: min() })),
+    ...goalScorers(squadA, thin(full[1]), outA).map((p) => ({ t: "a", p, m: min() })),
+  ];
+  return goals.sort((a, b) => a.m - b.m);
+}
+
+/** Chancen, Karten und Verletzungen einer Halbzeit. `before` = Ereignisse der ersten Halbzeit (zweite Gelbe → Gelb-Rot). */
+function careerHappenings(squadH, squadA, outH, outA, strH, strA, second, before) {
+  const min = () => (second ? 46 : 1) + Math.floor(Math.random() * 45);
+  const events = [];
+  const seed = `car|${Math.random()}`;
+  const gone = new Set(before.filter((e) => e.k === "rot" || e.k === "gelbrot" || e.k === "verl").map((e) => e.p));
+  const fehlen = { h: new Set([...outH, ...gone]), a: new Set([...outA, ...gone]) };
+  const booked = new Set(before.filter((e) => e.k === "gelb").map((e) => e.p));
+  const cards = drawCards(squadH, squadA, seed, 0, 0, fehlen);
+  const second2 = new Set(cards.filter((c) => c.k === "gelbrot").map((c) => c.p));
+  cards.forEach((c) => {
+    if (second2.has(c.p)) { if (c.k !== "gelbrot" || Math.random() >= 0.5) return; const m = min(); events.push({ k: "gelb", t: c.t, p: c.p, m }); if (!booked.has(c.p)) return; events.push({ k: "gelbrot", t: c.t, p: c.p, m }); return; }
+    if (Math.random() >= 0.5) return;
+    const m = min();
+    events.push({ k: c.k, t: c.t, p: c.p, m });
+    if (c.k === "gelb" && booked.has(c.p)) events.push({ k: "gelbrot", t: c.t, p: c.p, m });
+  });
+  drawInjuries(squadH, squadA, seed, 0, 0, fehlen).forEach((x) => { if (Math.random() < 0.5) events.push({ k: "verl", t: x.t, p: x.p, dur: x.dur, m: min() }); });
+  const share = 1 / (1 + Math.exp((strA - strH) / 8));
+  [["h", squadH, squadA, share], ["a", squadA, squadH, 1 - share]].forEach(([t, sq, other, part]) => {
+    const n = 1 + Math.floor(Math.random() * (1 + part * 5));
+    const keeper = startersOf(other).find((p) => p.p === "TW");
+    goalScorers(sq, n, fehlen[t]).forEach((p) => {
+      const v = Math.floor(Math.random() * 4);
+      const text = v === 0 && keeper ? `${p} zieht ab, ${keeper.n} pariert` : v === 1 ? `${p} trifft nur den Pfosten` : v === 2 ? `${p} köpft knapp drüber` : `${p} schießt am Tor vorbei`;
+      events.push({ k: "chance", t, p, text, m: min() });
+    });
+  });
+  return events;
+}
+
+/** Schulnoten (1 = sehr gut … 6) für alle eigenen Spieler, die auf dem Platz standen. */
+function careerGrades(names, squad, side, goals, events) {
+  const mine = goals.filter((g) => g.t === side).length;
+  const theirs = goals.length - mine;
+  return names.map((n) => {
+    const pl = squad.p.find((p) => p.n === n);
+    let v = 3.5 - Math.sign(mine - theirs) * 0.6 + (Math.random() - 0.5) * 1.4;
+    v -= goals.filter((g) => g.t === side && g.p === n).length * 0.9;
+    events.filter((e) => e.p === n).forEach((e) => { if (e.k === "rot" || e.k === "gelbrot") v += 1.5; else if (e.k === "gelb") v += 0.2; });
+    if (pl && pl.p === "TW") v += theirs === 0 ? -0.5 : theirs >= 3 ? 0.6 : 0;
+    return { n, note: Math.max(1, Math.min(6, Math.round(v * 2) / 2)) };
+  }).sort((a, b) => a.note - b.note);
+}
+const CAREER_ICON = { gelb: "🟨", gelbrot: "🟨🟥", rot: "🟥", verl: "🩹", chance: "•", tor: "⚽" };
+
+/** Saisonbilanz bewerten: Ziel erreicht → Vertrauen +20, sonst −25. */
+function careerRate(c, label, leagueId, pos) {
+  const ok = pos <= c.goal.pos;
+  const trust = Math.max(0, Math.min(100, c.trust + (ok ? 20 : -25)));
+  return {
+    ...c, rated: label, trust, fired: trust <= CAREER_FIRE,
+    done: [{ season: label, club: c.club, leagueId, pos, goal: c.goal.text, ok }, ...c.done].slice(0, 50),
+    inbox: [ok ? `Saisonziel erreicht: Platz ${pos}. Der Vorstand ist begeistert!` : `Saisonziel verfehlt: Platz ${pos} (Ziel: ${c.goal.text}).`, ...c.inbox].slice(0, 8),
+  };
+}
+
+/** Form eines Spielers aus seinen letzten fünf Einsätzen in der Startelf (Sieg +1, Niederlage −1, jedes eigene Tor +1), Wert −1 … +1. */
+function careerForm(s, fixtures, idx, pl) {
+  let sum = 0, n = 0;
+  for (let md = fixtures.length - 1; md >= 0 && n < 5; md--) {
+    const gi = fixtures[md].findIndex(([h, a]) => h === idx || a === idx);
+    const res = gi < 0 ? null : parsedResult(s.results, md, gi);
+    if (!res) continue;
+    const side = fixtures[md][gi][0] === idx ? "h" : "a";
+    const r = s.results[`${md}:${gi}`];
+    const xi = r.xi && r.xi[side];
+    if (xi ? xi.indexOf(pl.n) < 0 : pl.b) continue;
+    const diff = side === "h" ? res[0] - res[1] : res[1] - res[0];
+    sum += Math.sign(diff) + (r.sc || []).filter((g) => g.t === side && g.p === pl.n).length;
+    n++;
+  }
+  return n ? Math.max(-1, Math.min(1, sum / n)) : 0;
+}
+const careerArrow = (v) => (v >= 0.6 ? "↑" : v <= -0.4 ? "↓" : "→");
+
+/** Die Elf in Reihen nach Formation (vorne zuerst); `wrong` = steht nicht auf seiner Position. */
+function careerRows(squad) {
+  const rows = FORMATIONS[squad.f] || FORMATIONS["4-4-2"];
+  const xi = startersOf(squad);
+  const keeper = xi.find((p) => p.p === "TW");
+  const field = POSITIONS.flatMap((pos) => xi.filter((p) => p !== keeper && p.p === pos));
+  let k = 0;
+  const lines = rows.map((count, i) => {
+    const want = i === 0 ? "ABW" : i === rows.length - 1 ? "ST" : "MF";
+    const line = field.slice(k, k + count).map((pl) => ({ pl, wrong: pl.p !== want }));
+    k += count;
+    return line;
+  });
+  return [...lines.reverse(), keeper ? [{ pl: keeper, wrong: false }] : []];
+}
+
+function CareerScreen({ data, setData, onClose, onGoLeague }) {
+  const c = data.career;
+  const [sec, setSec] = useState("de");
+  const [lg, setLg] = useState("bl3");
+  const [pick, setPick] = useState("");
+  const [clock, setClock] = useState(null); // angezeigte Minute während einer laufenden Halbzeit
+  const [ask, setAsk] = useState(false);
+  const [sel, setSel] = useState(null); // angetippter Spieler in der Aufstellung
+  const [view, setView] = useState(() => (data.career && data.career.live ? "spiel" : "buero"));
+  useEffect(() => {
+    const h = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  const at = c ? findClub(data, c.club) : null;
+  const s = at && at.s;
+  const fixtures = useMemo(() => (s ? makeFixtures(s.teams.length, s.seed) : []), [s && s.teams.length, s && s.seed]);
+  const own = fixtures.map((round, md) => {
+    const gi = round.findIndex(([h, a]) => h === at.i || a === at.i);
+    return gi < 0 ? null : { md, gi, h: round[gi][0], a: round[gi][1], res: parsedResult(s.results, md, gi) };
+  }).filter(Boolean);
+  const next = own.find((g) => !g.res) || null;
+  const live = c && c.live && s && c.live.seed === s.seed && c.live.season === s.label && next && next.md === c.live.md ? c.live : null;
+  const table = s ? computeTable(s.teams, fixtures, s.results) : [];
+  const pos = c ? table.findIndex((r) => r.name === c.club) + 1 : 0;
+  const up = (fn) => setData((d) => ({ ...d, career: fn(d.career, d) }));
+
+  // Saisonende bewerten und in eine neue Saison übernehmen
+  useEffect(() => {
+    if (!c || !s || c.fired) return;
+    if (c.season !== s.label) {
+      up((x) => {
+        let y = x;
+        if (y.rated !== y.season) {
+          const e = (data.history || []).find((h) => h.label === y.season && h.table && h.table.some((r) => r.name === y.club));
+          if (e) y = careerRate(y, y.season, e.leagueId, e.table.findIndex((r) => r.name === y.club) + 1);
+        }
+        const goal = careerGoal(s, at.i);
+        return { ...y, season: s.label, goal, live: null, inbox: [`Neue Saison ${s.label} in der ${at.lg.name}. Ziel: ${goal.text}.`, ...y.inbox].slice(0, 8) };
+      });
+    } else if (!next && own.length && c.rated !== s.label) {
+      up((x) => careerRate(x, s.label, at.id, pos));
+    }
+  }, [c && c.club, c && c.season, c && c.rated, s && s.label, !next]);
+
+  // Spieluhr: eine Halbzeit dauert gut zehn Sekunden
+  useEffect(() => {
+    if (clock == null) return undefined;
+    const end = clock > 45 ? 90 : 45;
+    if (clock >= end) { const t = setTimeout(() => setClock(null), 900); return () => clearTimeout(t); }
+    const t = setTimeout(() => setClock((m) => (m == null ? null : Math.min(end, m + 1))), 240);
+    return () => clearTimeout(t);
+  }, [clock]);
+  const ownGoalShown = live && clock != null ? live.goals.filter((g) => g.m === clock) : [];
+  useEffect(() => {
+    if (!ownGoalShown.length || !live) return;
+    const mine = next.h === at.i ? "h" : "a";
+    let an = true;
+    try { an = window.localStorage.getItem(SOUND_KEY) !== "aus"; } catch (e) { /* Ton bleibt an */ }
+    if (an && ownGoalShown.some((g) => g.t === mine)) playCheer();
+  }, [clock]);
+
+  const frame = (body) => (
+    <div className="lr-full" id="career" role="dialog" aria-label="Karriere" style={accentVars((at && at.lg.accent) || "#E8C23C")}>
+      <div className="lr-full-bar">
+        <h2>👔 Manager-Karriere</h2>
+        <div className="lr-spacer" />
+        {c && !c.fired && <button className="lr-btn lr-btn-sm" id="car-quit" onClick={() => setAsk(true)}>Karriere beenden</button>}
+        <button className="lr-btn lr-btn-sm" id="car-close" onClick={onClose}>Schließen</button>
+      </div>
+      {ask && (
+        <div className="lr-full-ask">
+          <span>Karriere wirklich beenden? Der Werdegang geht verloren, die Ergebnisse bleiben.</span>
+          <button className="lr-btn lr-btn-p" id="car-quit-yes" onClick={() => { setAsk(false); setData((d) => ({ ...d, career: null })); }}>Beenden</button>
+          <button className="lr-btn" onClick={() => setAsk(false)}>Zurück</button>
+        </div>
+      )}
+      <div className="lr-car-body">{body}</div>
+    </div>
+  );
+
+  // ----- Vereinswahl (Start oder nach einer Entlassung) -----
+  if (!c || c.fired || !at) {
+    const secs = SECTION_KEYS.filter((k) => k !== "cu" && k !== "nt" && COUNTRY[k]);
+    const leagues = COUNTRY[sec].leagues.filter((l) => data.active[l.id]);
+    const league = leagues.find((l) => l.id === lg) || leagues[0];
+    const clubs = data.active[league.id].teams.map((name, i) => ({ name, str: data.active[league.id].strengths[i] })).filter((x) => !c || x.name !== c.club).sort((a, b) => b.str - a.str);
+    const club = clubs.some((x) => x.name === pick) ? pick : clubs[0].name;
+    const start = () => {
+      setData((d) => {
+        const se = d.active[league.id];
+        const goal = careerGoal(se, se.teams.indexOf(club));
+        return { ...d, career: {
+          club, season: se.label, goal, trust: 60, tactic: "bal", live: null, rated: null, fired: false,
+          games: [], done: d.career ? d.career.done : [],
+          inbox: [`Willkommen bei ${club}! Der Vorstand erwartet: ${goal.text}.`],
+        } };
+      });
+      setPick("");
+    };
+    return frame(
+      <div className="lr-car-start">
+        {c && c.fired && <div className="lr-k-card" id="car-fired"><b>Du wurdest bei {c.club} entlassen.</b><p>Such dir einen neuen Verein.</p></div>}
+        <h3>Welchen Verein übernimmst du?</h3>
+        <label>Land <select className="lr-select" id="car-sec" value={sec} onChange={(e) => { setSec(e.target.value); setLg(""); setPick(""); }}>{secs.map((k) => <option key={k} value={k}>{COUNTRY[k].name}</option>)}</select></label>
+        <label>Liga <select className="lr-select" id="car-lg" value={league.id} onChange={(e) => { setLg(e.target.value); setPick(""); }}>{leagues.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+        <label>Verein <select className="lr-select" id="car-club" value={club} onChange={(e) => setPick(e.target.value)}>{clubs.map((x) => <option key={x.name} value={x.name}>{x.name} (Stärke {x.str})</option>)}</select></label>
+        <div className="lr-car-pick"><Logo name={club} /><b>{club}</b></div>
+        <button className="lr-btn lr-btn-p" id="car-start" onClick={start}>Vertrag unterschreiben</button>
+      </div>
+    );
+  }
+
+  const squad = s.squads[at.i];
+  const av = next ? availBefore(s, at.id, next.md, fixtures) : null;
+  const outSet = av ? availOutSet(av, squad, next.md) : new Set();
+  const liveEvents = (live && live.events) || [];
+  const sentOff = new Set(liveEvents.filter((e) => e.k === "rot" || e.k === "gelbrot").map((e) => e.p));
+  const hurtNow = liveEvents.filter((e) => e.k === "verl").map((e) => e.p);
+  const xi = startersOf(squad);
+  const home = next && next.h === at.i;
+  const opp = next ? s.teams[home ? next.a : next.h] : null;
+  const oppStr = next ? s.strengths[home ? next.a : next.h] : 0;
+  const myStr = squadStrength(squad);
+  const keepers = xi.filter((p) => p.p === "TW").length;
+  const subs = live ? xi.filter((p) => live.xi.indexOf(p.n) < 0).length : 0;
+  const hurt = careerHurt(squad, new Set([...outSet, ...hurtNow])).filter((p) => !sentOff.has(p.n) && (subs < CAREER_SUBS || !hurtNow.includes(p.n)));
+  const formOf = Object.fromEntries(squad.p.map((p) => [p.n, careerForm(s, fixtures, at.i, p)]));
+  const rows = careerRows(squad);
+  const wrong = rows.flat().filter((x) => x.wrong).length;
+  const formBonus = Math.round((xi.reduce((a, p) => a + formOf[p.n], 0) / (xi.length || 1)) * 15) / 10;
+  const posPenalty = wrong * 0.5;
+  const problem = xi.length !== XI_SIZE ? `Die Elf hat ${xi.length} Spieler, es müssen ${XI_SIZE} sein.`
+    : keepers !== 1 ? "Genau ein Torwart muss in der Elf stehen."
+    : hurt.length ? `Nicht einsatzfähig: ${hurt.map((p) => p.n).join(", ")}.${live ? " Unter „Aufstellung“ auswechseln." : ""}`
+    : subs > CAREER_SUBS ? `Höchstens ${CAREER_SUBS} Wechsel.` : null;
+
+  const setSquad = (fn) => setData((d) => {
+    const se = d.active[at.id];
+    const q = fn(se.squads[at.i]);
+    const results = stampXI(se.results, fixtures, at.i, se.squads[at.i]);
+    return { ...d, active: { ...d.active, [at.id]: { ...se, results, squads: se.squads.map((x, i) => (i === at.i ? q : x)), strengths: se.strengths.map((x, i) => (i === at.i ? squadStrength(q) : x)) } } };
+  });
+
+  const half = (second) => {
+    const drawShare = DRAW_SHARE[data.drawBias || 0] != null ? DRAW_SHARE[data.drawBias || 0] : 0;
+    const surprise = data.surpriseBias == null ? 1 : Number(data.surpriseBias);
+    const oi = home ? next.a : next.h;
+    const oq = s.squads[oi];
+    const before = second ? liveEvents : [];
+    const down = (side) => before.filter((e) => e.t === side && (e.k === "rot" || e.k === "gelbrot")).length * 6;
+    const weg = new Set(before.filter((e) => e.k === "rot" || e.k === "gelbrot" || e.k === "verl").map((e) => e.p));
+    const mySide = home ? "h" : "a";
+    const mine = { str: myStr + formBonus - posPenalty - down(mySide), tilt: formationTilt(squad.f) + CAREER_TACTICS[c.tactic].tilt, q: squad, out: new Set([...outSet, ...weg]) };
+    const them = { str: s.strengths[oi] - availPenalty(av, oq, next.md) - down(home ? "a" : "h"), tilt: formationTilt(oq.f), q: oq, out: new Set([...availOutSet(av, oq, next.md), ...weg]) };
+    const [H, A] = home ? [mine, them] : [them, mine];
+    const events = careerHappenings(H.q, A.q, H.out, A.out, H.str, A.str, second, before);
+    const off = (set) => new Set([...set, ...events.filter((e) => e.k === "rot" || e.k === "gelbrot" || e.k === "verl").map((e) => e.p)]);
+    return { goals: careerHalf(H.str, A.str, H.tilt, A.tilt, H.q, A.q, off(H.out), off(A.out), drawShare, surprise, second), events };
+  };
+  const kickOff = () => {
+    const { goals, events } = half(false);
+    up((x) => ({ ...x, live: { md: next.md, seed: s.seed, season: s.label, phase: 1, goals, events, xi: xi.map((p) => p.n), f: squad.f } }));
+    setClock(0);
+  };
+  const secondHalf = () => {
+    const zweite = half(true);
+    const goals = [...live.goals, ...zweite.goals];
+    const events = [...liveEvents, ...zweite.events];
+    const eingesetzt = [...new Set([...live.xi, ...xi.map((p) => p.n)])];
+    const notes = careerGrades(eingesetzt, squad, home ? "h" : "a", goals, events);
+    up((x) => ({ ...x, live: { ...x.live, phase: 2, goals, events, notes } }));
+    setClock(46);
+  };
+  const finish = () => {
+    const drawShare = DRAW_SHARE[data.drawBias || 0] != null ? DRAW_SHARE[data.drawBias || 0] : 0;
+    const surprise = data.surpriseBias == null ? 1 : Number(data.surpriseBias);
+    const hg = live.goals.filter((g) => g.t === "h").length;
+    const ag = live.goals.filter((g) => g.t === "a").length;
+    const mg = home ? hg : ag;
+    const og = home ? ag : hg;
+    const points = mg > og ? 3 : mg === og ? 1 : 0;
+    const expected = Math.max(0.3, Math.min(2.6, 1.4 + (myStr - oppStr + (home ? 3 : -3)) * 0.09));
+    const delta = Math.max(-12, Math.min(12, Math.round((points - expected) * 5)));
+    setData((d) => {
+      const se = d.active[at.id];
+      const res = { ...se.results };
+      // alle offenen Spiele bis einschließlich dieses Spieltags
+      const run = availBefore(se, at.id, 0, fixtures);
+      for (let m = 0; m <= next.md; m++) {
+        fixtures[m].forEach(([h, a], gi) => {
+          const have = parsedResult(res, m, gi);
+          if (have) { availRecord(run, se, at.id, m, gi, h, a, have[0], have[1]); return; }
+          if (m === next.md && gi === next.gi) {
+            res[`${m}:${gi}`] = { h: String(hg), a: String(ag), sc: live.goals.map((g) => ({ t: g.t, p: g.p, m: g.m })), xi: { [home ? "h" : "a"]: live.xi },
+              cards: liveEvents.filter((e) => e.k === "gelb" || e.k === "gelbrot" || e.k === "rot").map(({ k, t, p, m }) => ({ k, t, p, m })),
+              inj: liveEvents.filter((e) => e.k === "verl").map(({ t, p, dur }) => ({ t, p, dur })) };
+            availRecord(run, se, at.id, m, gi, h, a, hg, ag);
+            return;
+          }
+          const g = simLeagueGame(se, at.id, run, m, gi, h, a, drawShare, surprise);
+          res[`${m}:${gi}`] = { h: String(g.hg), a: String(g.ag), sc: g.sc };
+        });
+      }
+      // Aufstellung von vor dem Spiel wiederherstellen (Einwechslungen gelten nur für dieses Spiel)
+      const q = se.squads[at.i];
+      const back = { ...q, f: live.f, p: q.p.map((p) => ({ ...p, b: live.xi.indexOf(p.n) < 0 })) };
+      const x = d.career;
+      const trust = Math.max(0, Math.min(100, x.trust + delta));
+      const verdict = trust <= CAREER_FIRE ? "Der Vorstand zieht die Reißleine."
+        : delta >= 5 ? `Starke Leistung gegen ${opp}! Der Vorstand ist zufrieden.` : delta <= -5 ? `Enttäuschend gegen ${opp}. Der Vorstand erwartet mehr.` : null;
+      return {
+        ...d,
+        active: { ...d.active, [at.id]: { ...se, results: res, squads: se.squads.map((z, i) => (i === at.i ? back : z)), strengths: se.strengths.map((z, i) => (i === at.i ? squadStrength(back) : z)) } },
+        career: {
+          ...x, live: null, trust, fired: trust <= CAREER_FIRE,
+          games: [{ season: se.label, md: next.md, opp, home, mg, og, delta }, ...x.games].slice(0, 60),
+          inbox: [
+            ...liveEvents.filter((e) => e.k === "verl" && e.t === (home ? "h" : "a")).map((e) => `🩹 ${e.p} ist verletzt und fällt ${e.dur === 1 ? "einen Spieltag" : `${e.dur} Spieltage`} aus.`),
+            ...(verdict ? [verdict] : []), ...x.inbox,
+          ].slice(0, 8),
+        },
+      };
+    });
+  };
+
+  const shown = live ? live.goals.filter((g) => clock == null || g.m <= clock) : [];
+  const hs = shown.filter((g) => g.t === "h").length;
+  const as = shown.filter((g) => g.t === "a").length;
+  const running = clock != null;
+  const last = shown.filter((g) => running && clock - g.m >= 0 && clock - g.m < 4).slice(-1)[0];
+  const locked = running || (live && live.phase === 2);
+  // Zwei Spieler antippen: Elf ↔ Bank tauscht die Plätze, innerhalb einer Position die Seiten.
+  const tap = (name) => {
+    const x = squad.p.find((p) => p.n === sel);
+    const y = squad.p.find((p) => p.n === name);
+    if (!x || x.n === name) { setSel(x ? null : name); return; }
+    if ((x.b && y.b) || (!x.b && !y.b && x.p !== y.p)) { setSel(name); return; }
+    if ((x.b && (outSet.has(x.n) || hurtNow.includes(x.n))) || (y.b && (outSet.has(y.n) || hurtNow.includes(y.n))) || sentOff.has(x.n)) { setSel(name); return; }
+    setSel(null);
+    setSquad((q) => {
+      const i = q.p.findIndex((p) => p.n === x.n);
+      const j = q.p.findIndex((p) => p.n === name);
+      const p = [...q.p];
+      p[i] = { ...q.p[j], b: q.p[i].b };
+      p[j] = { ...q.p[i], b: q.p[j].b };
+      return { ...q, p };
+    });
+  };
+  const player = (x, wrongPos) => (
+    <button key={x.n} className={x.b ? "lr-car-pl lr-car-bank" : "lr-car-pl lr-car-dot"} data-player={x.n} data-on={x.b ? "0" : "1"} data-out={outSet.has(x.n) ? "1" : "0"} data-wrong={wrongPos ? "1" : "0"} aria-pressed={sel === x.n}
+      disabled={locked || sentOff.has(x.n)} onClick={() => tap(x.n)} title={`${x.n} · ${POS_NAMES[x.p]} · Stärke ${x.s}`}>
+      <b>{x.s}</b>
+      <span>{x.b ? x.n : lastName(x.n)}{sentOff.has(x.n) ? " 🟥" : outSet.has(x.n) || hurtNow.includes(x.n) ? " 🩹" : ""}</span>
+      <i data-f={careerArrow(formOf[x.n])} aria-label="Form">{careerArrow(formOf[x.n])}</i>
+      {x.b && <small>{x.p}</small>}
+    </button>
+  );
+  const from = Math.max(0, Math.min(table.length - 5, pos - 3));
+
+  const feed = [...shown.map((g) => ({ ...g, k: "tor" })), ...liveEvents.filter((e) => clock == null || e.m <= clock)].sort((a, b) => b.m - a.m || (a.k === "tor" ? -1 : 1));
+  const teamOf = (t) => (next ? s.teams[t === "h" ? next.h : next.a] : "");
+  const feedText = (e) => (e.k === "tor" ? `Tor für ${teamOf(e.t)}: ${e.p}` : e.k === "chance" ? e.text : e.k === "verl" ? `${e.p} verletzt sich (${teamOf(e.t)})` : `${CARD_LABEL[e.k]}: ${e.p} (${teamOf(e.t)})`);
+  const count = (t, ks) => feed.filter((e) => e.t === t && ks.includes(e.k)).length;
+  const tactics = (
+    <>
+              <div className="lr-car-tac" role="group" aria-label="Taktik">
+                {Object.entries(CAREER_TACTICS).map(([k, t]) => (
+                  <button key={k} className="lr-k-chip" id={`car-tac-${k}`} data-on={c.tactic === k ? "1" : "0"} disabled={locked} title={t.text} onClick={() => up((x) => ({ ...x, tactic: k }))}>{t.name}</button>
+                ))}
+              </div>
+              <p className="lr-hint">{CAREER_TACTICS[c.tactic].text}.</p>
+    </>
+  );
+  const matchCard = next && (
+            <div className="lr-k-card" id="car-match">
+              <small>{next.md + 1}. Spieltag · {home ? "Heimspiel" : "Auswärtsspiel"}</small>
+              <div className="lr-car-vs">
+                <span><Logo name={s.teams[next.h]} /><b>{s.teams[next.h]}</b><small>Stärke {s.strengths[next.h]}</small></span>
+                <strong id="car-score">{live ? `${hs}:${as}` : "–:–"}</strong>
+                <span><Logo name={s.teams[next.a]} /><b>{s.teams[next.a]}</b><small>Stärke {s.strengths[next.a]}</small></span>
+              </div>
+              {live && <p className="lr-car-min" id="car-min">{running ? `${clock}. Minute` : live.phase === 1 ? "Halbzeit" : "Abpfiff"}</p>}
+              {last && <p className="lr-car-tor" key={`${last.m}${last.p}`}>TOOOR! {last.p} ({s.teams[last.t === "h" ? next.h : next.a]})</p>}
+              {live && (
+                <>
+                  <p className="lr-car-stats" id="car-stats">Torschüsse {count("h", ["tor", "chance"])}:{count("a", ["tor", "chance"])} · Karten {count("h", ["gelb", "rot"])}:{count("a", ["gelb", "rot"])}</p>
+                  <div className="lr-car-feed" id="car-ticker">
+                    {feed.map((e, i) => <div key={`${e.m}-${e.k}-${e.p}-${i}`} data-k={e.k}><small>{e.m}'</small><span>{CAREER_ICON[e.k]} {feedText(e)}</span></div>)}
+                  </div>
+                </>
+              )}
+              {live && live.phase === 2 && !running && live.notes && (
+                <div id="car-grades">
+                  <div className="lr-car-pos">Noten · Spieler des Spiels: {live.notes[0].n}</div>
+                  {live.notes.map((x) => <div className="lr-car-row" key={x.n}><span>{x.n}</span><b>{x.note.toLocaleString("de-DE", { minimumFractionDigits: 1 })}</b></div>)}
+                </div>
+              )}
+              {tactics}
+              {problem && !locked && <p className="lr-car-warn" id="car-problem">{problem}</p>}
+              {running ? <button className="lr-btn" id="car-skip" onClick={() => setClock(null)}>Überspringen</button>
+                : !live ? <button className="lr-btn lr-btn-p" id="car-kickoff" disabled={!!problem} onClick={kickOff}>Anpfiff</button>
+                : live.phase === 1 ? <button className="lr-btn lr-btn-p" id="car-second" disabled={!!problem} onClick={secondHalf}>2. Halbzeit</button>
+                : <button className="lr-btn lr-btn-p" id="car-finish" onClick={finish}>Weiter</button>}
+            </div>
+  );
+  const overCard = (
+            <div className="lr-k-card" id="car-over">
+              <b>Saison beendet: Platz {pos}.</b>
+              <p>Schließe die Saison in der Liga ab („Saison abschließen“), dann geht deine Karriere hier weiter.</p>
+              <button className="lr-btn lr-btn-p" id="car-goleague" onClick={() => onGoLeague(at.id)}>Zur Liga</button>
+            </div>
+  );
+  const lineupCard = next && (
+          <div className="lr-k-card" id="car-lineup">
+            <small>Aufstellung ({xi.length}/{XI_SIZE}){live ? ` · Wechsel ${subs}/${CAREER_SUBS}` : ""}</small>
+            <div className="lr-car-tac">
+              <select className="lr-select" id="car-formation" aria-label="Formation" value={squad.f} disabled={!!live || running} onChange={(e) => setSquad((q) => careerBestXI({ ...q, f: e.target.value }, outSet))}>
+                {Object.keys(FORMATIONS).map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+              <button className="lr-btn lr-btn-sm" id="car-best" disabled={!!live || running} onClick={() => setSquad((q) => careerBestXI(q, outSet))}>Beste Elf</button>
+            </div>
+            <p className="lr-hint">Zwei Spieler antippen, um sie zu tauschen.</p>
+            <p className="lr-car-str" id="car-str">Elf {myStr} · Form {formBonus >= 0 ? "+" : "−"}{Math.abs(formBonus).toLocaleString("de-DE")}{wrong ? ` · ${wrong} auf falscher Position −${posPenalty.toLocaleString("de-DE")}` : ""}</p>
+            <div className="lr-car-pitch" id="car-pitch">
+              {rows.map((line, n) => <div className="lr-car-line" key={n}>{line.map((x) => player(x.pl, x.wrong))}</div>)}
+            </div>
+            <div className="lr-car-pos">Bank</div>
+            {POSITIONS.flatMap((p) => squad.p.filter((x) => x.b && x.p === p).sort((a, b) => b.s - a.s)).map((x) => player(x, false))}
+          </div>
+  );
+  const soon = (title, points) => (
+    <div className="lr-k-card lr-car-soon" id={`car-soon-${view}`}>
+      <b>{title} — kommt noch</b>
+      <ul>{points.map((p) => <li key={p}>{p}</li>)}</ul>
+    </div>
+  );
+  const views = {
+    buero: (
+      <div className="lr-car-grid">
+        <div>
+          {next ? (
+            <div className="lr-k-card" id="car-next">
+              <small>Nächstes Spiel · {next.md + 1}. Spieltag · {home ? "Heimspiel" : "Auswärtsspiel"}</small>
+              <div className="lr-car-row"><span><Logo name={opp} />{opp}</span><b>Stärke {oppStr}</b></div>
+              <button className="lr-btn lr-btn-p" id="car-go" onClick={() => setView("spiel")}>Zum Spiel</button>
+            </div>
+          ) : overCard}
+          <div className="lr-k-card" id="car-inbox"><small>Postfach</small>{c.inbox.map((t, i) => <p key={i}>{t}</p>)}</div>
+        </div>
+        <div>
+          <div className="lr-k-card"><small>Tabelle</small>
+            {table.slice(from, from + 5).map((r, i) => (
+              <div className="lr-car-row" key={r.name} data-me={r.name === c.club ? "1" : "0"}><span>{from + i + 1}. {r.name}</span><b>{r.pts} Pkt</b></div>
+            ))}
+          </div>
+        </div>
+      </div>
+    ),
+    aufstellung: next ? <div className="lr-car-one">{lineupCard}<div className="lr-k-card"><small>Taktik</small>{tactics}</div></div> : overCard,
+    spiel: next ? <div className="lr-car-one">{matchCard}{live && live.phase === 1 && !running && lineupCard}</div> : overCard,
+    kader: (
+      <div className="lr-k-card" id="car-squad">
+        <small>Kader ({squad.p.length})</small>
+        {POSITIONS.flatMap((p) => squad.p.filter((x) => x.p === p).sort((a, b) => b.s - a.s)).map((x) => (
+          <div className="lr-car-row" key={x.n}><span>{x.n}{outSet.has(x.n) ? " 🩹" : ""} <em>{POS_NAMES[x.p]}, {ageOf(x)} J.</em></span><b>{x.s}</b></div>
+        ))}
+      </div>
+    ),
+    transfers: soon("Transfers", ["Spieler suchen und kaufen", "Eigene Spieler verkaufen oder verleihen", "Angebote anderer Vereine im Postfach", "Verträge und Laufzeiten"]),
+    finanzen: soon("Finanzen", ["Budget in Millionen", "Gehälter und Ablösen", "Einnahmen aus Zuschauern und Prämien"]),
+    laufbahn: c.games.length || c.done.length ? (
+            <div className="lr-k-card" id="car-history"><small>Werdegang</small>
+              {c.done.map((e, i) => <div className="lr-car-row" key={`d${i}`}><span>{e.season} {e.club}: Platz {e.pos}</span><b>{e.ok ? "✅ Ziel erreicht" : "❌ verfehlt"}</b></div>)}
+              {c.games.slice(0, 6).map((g, i) => <div className="lr-car-row" key={i}><span>{g.md + 1}. Spieltag {g.home ? "gegen" : "bei"} {g.opp}</span><b>{g.mg}:{g.og} ({g.delta > 0 ? "+" : ""}{g.delta})</b></div>)}
+            </div>
+    ) : <div className="lr-k-card">Noch keine Spiele. Hier steht später dein Werdegang.</div>,
+  };
+
+  return frame(
+    <>
+      <div className="lr-car-head">
+        <Logo name={c.club} />
+        <div><b>{c.club}</b><small>{at.lg.name} · {s.label} · Platz {pos} · Stärke {myStr}</small></div>
+        <div className="lr-car-trust" id="car-trust" data-v={c.trust}>
+          <small>Vertrauen {c.trust} %</small>
+          <div><i style={{ width: `${c.trust}%`, background: c.trust > 50 ? "#6FCF97" : c.trust > 25 ? "#E8B84A" : "#E06A5F" }} /></div>
+        </div>
+      </div>
+      <p className="lr-hint" id="car-goal">Saisonziel: {c.goal.text}</p>
+      <div className="lr-car-nav" role="tablist">
+        {[["buero", "Büro"], ["aufstellung", "Aufstellung"], ["spiel", "Spiel"], ["kader", "Kader"], ["transfers", "Transfers"], ["finanzen", "Finanzen"], ["laufbahn", "Laufbahn"]].map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={view === k} className="lr-k-chip" id={`car-tab-${k}`} data-on={view === k ? "1" : "0"} onClick={() => setView(k)}>{l}</button>
+        ))}
+      </div>
+      {views[view]}
+    </>
+  );
+}
+
 /* ---------------- Eigener Liveticker im Vollbild ---------------- */
 
 const TICKER_PHASES = { vor: "Vor dem Anpfiff", h1: "1. Halbzeit", pause: "Halbzeit", h2: "2. Halbzeit" };
@@ -22272,7 +22952,7 @@ function LiveTables() {
 
 /* ---------------- Startseite ---------------- */
 
-function StartPage({ onTicker, onTable, onHome }) {
+function StartPage({ onTicker, onTable, onHome, onCareer }) {
   const ligen = [["bl1", "Bundesliga"], ["bl2", "2. Bundesliga"], ["bl3", "3. Liga"]];
   const gruppe = (titel, id, fn) => (
     <section className="lr-start-group">
@@ -22290,6 +22970,7 @@ function StartPage({ onTicker, onTable, onHome }) {
       {gruppe("Tabelle", "start-table", onTable)}
       <section className="lr-start-group">
         <button className="lr-start-btn" id="start-home" style={accentVars("#E8C23C")} onClick={onHome}>★ Mein Verein</button>
+        <button className="lr-start-btn" id="start-career" style={accentVars("#6FCF97")} onClick={onCareer}>👔 Karriere</button>
       </section>
     </div>
   );

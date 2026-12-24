@@ -20,7 +20,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1200, "height": 850}).new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append(str(e)))
     pg.goto(D); pg.wait_for_selector("#start-page")
-    ok(pg.locator(".lr-start-btn").count() == 7, "Startseite beim Öffnen: 3 Liveticker, 3 Tabellen, Mein Verein")
+    ok(pg.locator(".lr-start-btn").count() == 8, "Startseite beim Öffnen: 3 Liveticker, 3 Tabellen, Mein Verein, Karriere")
     if SHOT: pg.screenshot(path=SHOT + "/start.png")
     pg.locator("#start-ticker-bl2").click(); pg.wait_for_selector("#ticker")
     ok("2. Bundesliga · 1. Spieltag" in pg.locator("#ticker h2").inner_text(), "Liveticker der 2. Bundesliga direkt")
