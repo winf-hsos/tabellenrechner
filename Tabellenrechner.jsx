@@ -13593,6 +13593,14 @@ div.lr-name { display: flex; align-items: center; }
 .lr-car-tor { text-align: center; font-size: 24px; font-weight: 800; color: #E8C23C; margin: 6px 0; animation: lr-jubel-rein 0.45s; }
 .lr-car-tac { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .lr-car-warn { color: #E8B84A; }
+.lr-car-deal { display: grid; grid-template-columns: minmax(0, 1fr) 24px 92px 84px; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.lr-car-deal em { display: block; font-style: normal; font-size: 12px; color: var(--chalk-dim); }
+.lr-car-deal > span { min-width: 0; }
+.lr-car-price { text-align: right; font-size: 13px; white-space: nowrap; }
+.lr-car-deal .lr-btn { white-space: normal; }
+.lr-car-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.lr-car-filter > .lr-select { min-width: 0; max-width: 100%; }
+.lr-car-offer { border: 1px solid #E8C23C; border-radius: 8px; padding: 8px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lr-car-stats { text-align: center; margin: 4px 0; color: var(--chalk-dim); }
 .lr-car-feed { max-height: 240px; overflow: auto; border-top: 1px solid var(--line); margin-bottom: 8px; }
 .lr-car-feed div { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
@@ -22054,7 +22062,9 @@ function careerGrades(names, squad, side, goals, events) {
 const CAREER_ICON = { gelb: "🟨", gelbrot: "🟨🟥", rot: "🟥", verl: "🩹", chance: "•", tor: "⚽" };
 
 /** Saisonbilanz bewerten: Ziel erreicht → Vertrauen +20, sonst −25. */
-function careerRate(c, label, leagueId, pos) {
+function careerRate(c, label, leagueId, pos, n) {
+  const praemie = runde((c.base || 0) * 8 * Math.max(0, (n || 18) - pos + 1) / (n || 18));
+  c = c.money != null && praemie > 0 ? careerBook(c, `Saisonprämie ${label} (Platz ${pos})`, praemie) : c;
   const ok = pos <= c.goal.pos;
   const trust = Math.max(0, Math.min(100, c.trust + (ok ? 20 : -25)));
   return {
@@ -22099,6 +22109,202 @@ function careerRows(squad) {
   return [...lines.reverse(), keeper ? [{ pl: keeper, wrong: false }] : []];
 }
 
+/* Karriere: Geld und Transfers. Beträge in Millionen Euro. */
+const runde = (x) => Math.round(x * 100) / 100;
+const fmtMio = (x) => `${x.toLocaleString("de-DE", { maximumFractionDigits: Math.abs(x) >= 10 ? 1 : 2 })} Mio €`;
+function marketValue(pl) {
+  const age = ageOf(pl);
+  const f = age <= 21 ? 1.4 : age <= 27 ? 1.15 : age <= 30 ? 0.85 : age <= 33 ? 0.55 : 0.3;
+  const v = 0.35 * Math.exp(((Number(pl.s) || 1) - 60) * 0.17) * f;
+  return v >= 10 ? Math.round(v) : Math.max(0.1, Math.round(v * 10) / 10);
+}
+const askingPrice = (pl) => runde(marketValue(pl) * (pl.b ? 1.15 : 1.4));
+const sellPrice = (pl) => runde(marketValue(pl) * 0.9);
+/** Gehalt je Spieltag. */
+const playerWage = (pl) => runde(marketValue(pl) * 0.15 / 34 + 0.01);
+const wageBill = (squad) => runde(playersOf(squad).reduce((a, p) => a + playerWage(p), 0));
+/** Startkapital und `base` (Maßstab für die Einnahmen eines Spieltags) beim Antritt. */
+function careerFunds(squad) {
+  const total = playersOf(squad).reduce((a, p) => a + marketValue(p), 0);
+  return { money: runde(Math.max(1, total * 0.1)), base: wageBill(squad), finance: [], offer: null };
+}
+const careerBook = (c, text, amount) => ({ ...c, money: runde(c.money + amount), finance: [{ text, amount: runde(amount) }, ...(c.finance || [])].slice(0, 30) });
+
+/** Karten und Verletzungen aller gespielten Partien einer Mannschaft festschreiben, bevor sich ihr Kader ändert. */
+function freezeMatches(se, leagueId, idx) {
+  const fx = makeFixtures(se.teams.length, se.seed);
+  const work = { ...se, results: stampXI(se.results, fx, idx, se.squads[idx]) };
+  const av = newAvail();
+  fx.forEach((round, md) => round.forEach(([h, a], gi) => {
+    const res = parsedResult(work.results, md, gi);
+    if (!res) return;
+    if (h === idx || a === idx) {
+      const out = { h: availOutSet(av, work.squads[h], md), a: availOutSet(av, work.squads[a], md) };
+      const cards = matchCards(work, leagueId, md, gi, h, a, res[0], res[1], out);
+      const inj = matchInjuries(work, leagueId, md, gi, h, a, res[0], res[1], out);
+      work.results[`${md}:${gi}`] = { ...work.results[`${md}:${gi}`], cards, inj };
+    }
+    availRecord(av, work, leagueId, md, gi, h, a, res[0], res[1]);
+  }));
+  return work;
+}
+
+/** Warum ein Transfer nicht geht (oder `null`). `buying` = mein Verein holt den Spieler. */
+function transferBlock(money, myStr, mine, other, pl, buying) {
+  const from = buying ? other : mine;
+  if (playersOf(from).length <= 15) return buying ? "Verein gibt keinen mehr ab" : "Kader zu klein";
+  if (playersOf(buying ? mine : other).length >= 25) return buying ? "Dein Kader ist voll" : "Käufer ist voll";
+  if (pl.p === "TW" && playersOf(from).filter((p) => p.p === "TW").length <= 1) return "Einziger Torwart";
+  if (buying && pl.s > myStr + 8) return "Will nicht wechseln";
+  if (buying && askingPrice(pl) > money) return "Zu teuer";
+  return null;
+}
+
+/** Spieler von Verein zu Verein bewegen; die eigene Aufstellung (`myClub`) bleibt dabei erhalten. */
+function careerTransfer(d, name, fromClub, toClub, myClub) {
+  const from = findClub(d, fromClub);
+  const to = findClub(d, toClub);
+  const pl = from && playersOf(from.s.squads[from.i]).find((p) => p.n === name);
+  if (!pl || !to || fromClub === toClub) return d;
+  const active = { ...d.active };
+  const change = (c, fn) => {
+    const se = freezeMatches(active[c.id], c.id, c.i);
+    const squads = se.squads.map((q, i) => (i === c.i ? fn(q) : q));
+    active[c.id] = { ...se, squads, strengths: se.strengths.map((x, i) => (i === c.i ? squadStrength(squads[i]) : x)) };
+  };
+  change(from, (q) => {
+    const rest = q.p.filter((x) => x.n !== name);
+    if (fromClub !== myClub) return autoLineup({ ...q, p: rest });
+    if (pl.b) return { ...q, p: rest };
+    const bank = rest.filter((x) => x.b && (x.p === "TW") === (pl.p === "TW")).sort((a, b) => (a.p === pl.p ? 0 : 1) - (b.p === pl.p ? 0 : 1) || b.s - a.s)[0];
+    return { ...q, p: rest.map((x) => (bank && x.n === bank.n ? { ...x, b: false } : x)) };
+  });
+  change(to, (q) => {
+    const p = [...q.p, { ...pl, b: true }];
+    return toClub === myClub ? { ...q, p } : autoLineup({ ...q, p });
+  });
+  const article = {
+    id: newId("a"), title: `${name} wechselt zu ${toClub}`, teaser: `${fromClub} → ${toClub}`,
+    body: `${name} (${POS_NAMES[pl.p] || pl.p}, Stärke ${pl.s}) verlässt ${fromClub} und schließt sich ${toClub} an.`,
+    date: todayISO(), cat: "Transfer", section: to.sec, team: toClub, pinned: false, img: "",
+  };
+  return { ...d, active, news: [article, ...(d.news || [])] };
+}
+
+/** Transfermarkt: kaufen aus allen Ligen, verkaufen aus dem eigenen Kader, Angebote annehmen. */
+function CareerMarket({ data, setData, at, locked }) {
+  const c = data.career;
+  const [tab, setTab] = useState("kaufen");
+  const [liga, setLiga] = useState(at.id);
+  const [pos, setPos] = useState("");
+  const [q, setQ] = useState("");
+  const [only, setOnly] = useState(false);
+  const [ask, setAsk] = useState(null);
+  const [msg, setMsg] = useState("");
+  const mine = at.s.squads[at.i];
+  const myStr = squadStrength(mine);
+  const leagues = SECTION_KEYS.filter((k) => k !== "cu" && k !== "nt" && COUNTRY[k]).flatMap((k) => COUNTRY[k].leagues.filter((l) => data.active[l.id]).map((l) => ({ id: l.id, name: `${COUNTRY[k].name} · ${l.name}` })));
+  const needle = q.trim().toLowerCase();
+  const found = [];
+  if (tab === "kaufen") {
+    (liga ? [liga] : leagues.map((l) => l.id)).forEach((id) => {
+      const se = data.active[id];
+      se.teams.forEach((club, i) => {
+        if (club === c.club) return;
+        playersOf(se.squads[i]).forEach((pl) => {
+          if (pos && pl.p !== pos) return;
+          if (needle && !`${pl.n} ${club}`.toLowerCase().includes(needle)) return;
+          const block = transferBlock(c.money, myStr, mine, se.squads[i], pl, true);
+          if (only && block) return;
+          found.push({ pl, club, block });
+        });
+      });
+    });
+    found.sort((a, b) => b.pl.s - a.pl.s);
+  }
+  // Käufer für einen eigenen Spieler: fest je Spieler und Saison, ungefähr auf seinem Niveau
+  const buyerFor = (pl) => {
+    const se = at.s;
+    const all = se.teams.map((club, i) => ({ club, i })).filter((x) => x.club !== c.club && playersOf(se.squads[x.i]).length < 25);
+    const near = all.filter((x) => se.strengths[x.i] >= pl.s - 8);
+    const list = near.length ? near : all;
+    return list.length ? list[hashName(`${pl.n}|${se.label}`) % list.length].club : null;
+  };
+  const buy = (x) => {
+    const sum = askingPrice(x.pl);
+    setData((d) => {
+      const next = careerTransfer(d, x.pl.n, x.club, c.club, c.club);
+      return next === d ? d : { ...next, career: careerBook(next.career, `Ablöse ${x.pl.n} (von ${x.club})`, -sum) };
+    });
+    setAsk(null);
+    setMsg(`${x.pl.n} ist jetzt dein Spieler (${fmtMio(sum)}).`);
+  };
+  const sell = (name, club, sum) => {
+    setData((d) => {
+      const next = careerTransfer(d, name, c.club, club, c.club);
+      return next === d ? d : { ...next, career: { ...careerBook(next.career, `Verkauf ${name} (an ${club})`, sum), offer: null } };
+    });
+    setAsk(null);
+    setMsg(`${name} wechselt für ${fmtMio(sum)} zu ${club}.`);
+  };
+  const offer = c.offer && playersOf(mine).find((p) => p.n === c.offer.p) ? c.offer : null;
+  const offerClub = offer && findClub(data, offer.club);
+  const offerBlock = offer && offerClub ? transferBlock(c.money, myStr, mine, offerClub.s.squads[offerClub.i], playersOf(mine).find((p) => p.n === offer.p), false) : null;
+  const row = (pl, sub, price, action) => (
+    <div className="lr-car-deal" key={pl.n} data-player={pl.n}>
+      <span><b>{pl.n}</b><em>{POS_NAMES[pl.p]}, {ageOf(pl)} J.{sub ? ` · ${sub}` : ""}</em></span>
+      <b>{pl.s}</b><span className="lr-car-price">{fmtMio(price)}<em>Geh. {playerWage(pl).toLocaleString("de-DE")} Mio</em></span>{action}
+    </div>
+  );
+  return (
+    <div className="lr-k-card" id="car-market">
+      <p className="lr-car-str" id="car-money">Budget: {fmtMio(c.money)}</p>
+      {locked && <p className="lr-car-warn">Während eines laufenden Spiels sind keine Transfers möglich.</p>}
+      {offer && offerClub && (
+        <div className="lr-car-offer" id="car-offer">
+          <b>Angebot:</b> {offer.club} will {offer.p} für {fmtMio(offer.sum)}.{offerBlock ? ` (${offerBlock})` : ""}
+          <button className="lr-btn lr-btn-sm lr-btn-p" id="car-offer-yes" disabled={locked || !!offerBlock} onClick={() => sell(offer.p, offer.club, offer.sum)}>Annehmen</button>
+          <button className="lr-btn lr-btn-sm" id="car-offer-no" onClick={() => setData((d) => ({ ...d, career: { ...d.career, offer: null } }))}>Ablehnen</button>
+        </div>
+      )}
+      <div className="lr-car-nav">
+        {[["kaufen", "Kaufen"], ["verkaufen", "Verkaufen"]].map(([k, l]) => <button key={k} className="lr-k-chip" id={`car-market-${k}`} data-on={tab === k ? "1" : "0"} onClick={() => { setTab(k); setAsk(null); setMsg(""); }}>{l}</button>)}
+      </div>
+      {msg && <p id="car-market-msg">{msg}</p>}
+      {tab === "kaufen" ? (
+        <>
+          <div className="lr-car-filter">
+            <select className="lr-select" id="car-m-liga" aria-label="Liga" value={liga} onChange={(e) => setLiga(e.target.value)}>
+              <option value="">Alle Ligen</option>
+              {leagues.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+            <select className="lr-select" id="car-m-pos" aria-label="Position" value={pos} onChange={(e) => setPos(e.target.value)}>
+              <option value="">Alle Positionen</option>
+              {POSITIONS.map((p) => <option key={p} value={p}>{POS_NAMES[p]}</option>)}
+            </select>
+            <input className="lr-select" id="car-m-q" placeholder="Spieler oder Verein" value={q} onChange={(e) => setQ(e.target.value)} />
+            <label><input type="checkbox" id="car-m-only" checked={only} onChange={(e) => setOnly(e.target.checked)} /> nur machbare</label>
+          </div>
+          {found.slice(0, 30).map((x) => row(x.pl, x.club, askingPrice(x.pl), (
+            <button className="lr-btn lr-btn-sm" data-buy disabled={locked || !!x.block} onClick={() => (ask === x.pl.n ? buy(x) : setAsk(x.pl.n))}>{x.block || (ask === x.pl.n ? "Sicher?" : "Kaufen")}</button>
+          )))}
+          {!found.length && <p className="lr-hint">Keine Spieler gefunden.</p>}
+          {found.length > 30 && <p className="lr-hint">30 von {found.length} — Suche oder Filter nutzen.</p>}
+        </>
+      ) : (
+        POSITIONS.flatMap((p) => mine.p.filter((x) => x.p === p).sort((a, b) => b.s - a.s)).map((pl) => {
+          const club = buyerFor(pl);
+          const to = club && findClub(data, club);
+          const block = to ? transferBlock(c.money, myStr, mine, to.s.squads[to.i], pl, false) : "Kein Käufer";
+          return row(pl, club ? `Interessent: ${club}` : "", sellPrice(pl), (
+            <button className="lr-btn lr-btn-sm" data-sell disabled={locked || !!block} onClick={() => (ask === pl.n ? sell(pl.n, club, sellPrice(pl)) : setAsk(pl.n))}>{block || (ask === pl.n ? "Sicher?" : "Verkaufen")}</button>
+          ));
+        })
+      )}
+    </div>
+  );
+}
+
 function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const c = data.career;
   const [sec, setSec] = useState("de");
@@ -22127,6 +22333,10 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
   const pos = c ? table.findIndex((r) => r.name === c.club) + 1 : 0;
   const up = (fn) => setData((d) => ({ ...d, career: fn(d.career, d) }));
 
+  useEffect(() => {
+    if (c && s && !c.fired && c.money == null) up((x) => ({ ...x, ...careerFunds(s.squads[at.i]) }));
+  }, [c && c.club, c && c.money == null, !!s]);
+
   // Saisonende bewerten und in eine neue Saison übernehmen
   useEffect(() => {
     if (!c || !s || c.fired) return;
@@ -22135,13 +22345,13 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
         let y = x;
         if (y.rated !== y.season) {
           const e = (data.history || []).find((h) => h.label === y.season && h.table && h.table.some((r) => r.name === y.club));
-          if (e) y = careerRate(y, y.season, e.leagueId, e.table.findIndex((r) => r.name === y.club) + 1);
+          if (e) y = careerRate(y, y.season, e.leagueId, e.table.findIndex((r) => r.name === y.club) + 1, e.table.length);
         }
         const goal = careerGoal(s, at.i);
         return { ...y, season: s.label, goal, live: null, inbox: [`Neue Saison ${s.label} in der ${at.lg.name}. Ziel: ${goal.text}.`, ...y.inbox].slice(0, 8) };
       });
     } else if (!next && own.length && c.rated !== s.label) {
-      up((x) => careerRate(x, s.label, at.id, pos));
+      up((x) => careerRate(x, s.label, at.id, pos, s.teams.length));
     }
   }, [c && c.club, c && c.season, c && c.rated, s && s.label, !next]);
 
@@ -22196,6 +22406,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
           club, season: se.label, goal, trust: 60, tactic: "bal", live: null, rated: null, fired: false,
           games: [], done: d.career ? d.career.done : [],
           inbox: [`Willkommen bei ${club}! Der Vorstand erwartet: ${goal.text}.`],
+          ...careerFunds(se.squads[se.teams.indexOf(club)]),
         } };
       });
       setPick("");
@@ -22307,7 +22518,22 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
       // Aufstellung von vor dem Spiel wiederherstellen (Einwechslungen gelten nur für dieses Spiel)
       const q = se.squads[at.i];
       const back = { ...q, f: live.f, p: q.p.map((p) => ({ ...p, b: live.xi.indexOf(p.n) < 0 })) };
-      const x = d.career;
+      let x = d.career;
+      if (x.money == null) x = { ...x, ...careerFunds(q) };
+      const label = `${next.md + 1}. Spieltag`;
+      x = careerBook(x, `${label}: Fernsehgeld`, x.base * 0.7);
+      if (home) x = careerBook(x, `${label}: Zuschauer`, x.base * 0.5);
+      if (points) x = careerBook(x, `${label}: ${points === 3 ? "Siegprämie" : "Punktprämie"}`, x.base * (points === 3 ? 0.2 : 0.07));
+      x = careerBook(x, `${label}: Gehälter`, -wageBill(back));
+      // ab und zu ein Angebot für einen eigenen Spieler
+      let offer = null;
+      if (Math.random() < 0.25 && back.p.length > 15) {
+        const cand = [...back.p].filter((p) => p.p !== "TW").sort((a, b) => b.s - a.s).slice(0, 12);
+        const pl = cand[Math.floor(Math.random() * cand.length)];
+        const buyers = pl ? se.teams.filter((t, i) => t !== x.club && se.squads[i].p.length < 25 && se.strengths[i] >= pl.s - 6) : [];
+        if (buyers.length) offer = { p: pl.n, club: buyers[Math.floor(Math.random() * buyers.length)], sum: runde(marketValue(pl) * (1 + Math.random() * 0.4)) };
+      }
+      x = { ...x, offer };
       const trust = Math.max(0, Math.min(100, x.trust + delta));
       const verdict = trust <= CAREER_FIRE ? "Der Vorstand zieht die Reißleine."
         : delta >= 5 ? `Starke Leistung gegen ${opp}! Der Vorstand ist zufrieden.` : delta <= -5 ? `Enttäuschend gegen ${opp}. Der Vorstand erwartet mehr.` : null;
@@ -22319,6 +22545,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
           games: [{ season: se.label, md: next.md, opp, home, mg, og, delta }, ...x.games].slice(0, 60),
           inbox: [
             ...liveEvents.filter((e) => e.k === "verl" && e.t === (home ? "h" : "a")).map((e) => `🩹 ${e.p} ist verletzt und fällt ${e.dur === 1 ? "einen Spieltag" : `${e.dur} Spieltage`} aus.`),
+            ...(offer ? [`💶 ${offer.club} bietet ${fmtMio(offer.sum)} für ${offer.p} (unter „Transfers“).`] : []),
             ...(verdict ? [verdict] : []), ...x.inbox,
           ].slice(0, 8),
         },
@@ -22431,12 +22658,6 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
             {POSITIONS.flatMap((p) => squad.p.filter((x) => x.b && x.p === p).sort((a, b) => b.s - a.s)).map((x) => player(x, false))}
           </div>
   );
-  const soon = (title, points) => (
-    <div className="lr-k-card lr-car-soon" id={`car-soon-${view}`}>
-      <b>{title} — kommt noch</b>
-      <ul>{points.map((p) => <li key={p}>{p}</li>)}</ul>
-    </div>
-  );
   const views = {
     buero: (
       <div className="lr-car-grid">
@@ -22469,8 +22690,23 @@ function CareerScreen({ data, setData, onClose, onGoLeague }) {
         ))}
       </div>
     ),
-    transfers: soon("Transfers", ["Spieler suchen und kaufen", "Eigene Spieler verkaufen oder verleihen", "Angebote anderer Vereine im Postfach", "Verträge und Laufzeiten"]),
-    finanzen: soon("Finanzen", ["Budget in Millionen", "Gehälter und Ablösen", "Einnahmen aus Zuschauern und Prämien"]),
+    transfers: c.money == null ? null : <CareerMarket data={data} setData={setData} at={at} locked={!!live} />,
+    finanzen: c.money == null ? null : (
+      <div className="lr-car-one" id="car-finance">
+        <div className="lr-k-card">
+          <p className="lr-car-str">Budget: {fmtMio(c.money)}</p>
+          {c.money < 0 && <p className="lr-car-warn">Du bist im Minus. Verkaufe Spieler, um wieder einkaufen zu können.</p>}
+          <div className="lr-car-row"><span>Gehälter je Spieltag</span><b>{fmtMio(wageBill(squad))}</b></div>
+          <div className="lr-car-row"><span>Fernsehgeld je Spieltag</span><b>{fmtMio(runde(c.base * 0.7))}</b></div>
+          <div className="lr-car-row"><span>Zuschauer je Heimspiel</span><b>{fmtMio(runde(c.base * 0.5))}</b></div>
+          <div className="lr-car-row"><span>Siegprämie</span><b>{fmtMio(runde(c.base * 0.2))}</b></div>
+          <div className="lr-car-row"><span>Kaderwert</span><b>{fmtMio(runde(squad.p.reduce((a, p) => a + marketValue(p), 0)))}</b></div>
+        </div>
+        <div className="lr-k-card" id="car-bookings"><small>Letzte Buchungen</small>
+          {(c.finance || []).length ? c.finance.map((f, i) => <div className="lr-car-row" key={i}><span>{f.text}</span><b>{f.amount > 0 ? "+" : "−"}{fmtMio(Math.abs(f.amount))}</b></div>) : <p>Noch keine Buchungen.</p>}
+        </div>
+      </div>
+    ),
     laufbahn: c.games.length || c.done.length ? (
             <div className="lr-k-card" id="car-history"><small>Werdegang</small>
               {c.done.map((e, i) => <div className="lr-car-row" key={`d${i}`}><span>{e.season} {e.club}: Platz {e.pos}</span><b>{e.ok ? "✅ Ziel erreicht" : "❌ verfehlt"}</b></div>)}
