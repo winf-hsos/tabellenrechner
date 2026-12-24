@@ -14,14 +14,14 @@ with sync_playwright() as p:
         def route(r):
             asked.append(r.request.url)
             r.fulfill(body=PNG, content_type="image/png") if serve else r.abort()
-        pg.route("https://upload.wikimedia.org/**", route)
+        pg.route("https://upload.wikimedia.org/**", route); pg.route("https://ratings-images-prod.pulse.ea.com/**", route)
         pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab"); pg.locator("#career-open").click()
         pg.locator("#car-sec").select_option("de"); pg.locator("#car-lg").select_option("bl1"); pg.locator("#car-club").select_option("FC Bayern München")
         pg.locator("#car-start").click(); pg.wait_for_selector("#car-go"); pg.locator("#car-tab-aufstellung").click(); pg.wait_for_timeout(800)
         return pg
     pg = run(True)
     ok(pg.locator("#car-pitch img.lr-pic").count() >= 6 and pg.locator("#car-pitch .lr-pic").count() == 11, f"Fotos auf dem Spielfeld: {pg.locator('#car-pitch img.lr-pic').count()} von 11")
-    ok(asked and all("/wikipedia/commons/thumb/" in u and "/120px-" in u for u in asked), "Adressen bei Wikimedia")
+    ok(asked and all(("/wikipedia/commons/thumb/" in u and "/120px-" in u) or "/player-portraits/p" in u for u in asked) and any("ea.com" in u for u in asked), "Adressen bei Wikimedia und EA")
     pg.screenshot(path="car_f.png")
     pg.locator("#car-tab-kader").click(); ok(pg.locator("#car-squad .lr-pic").count() >= 18, "Fotos im Kader")
     pg.locator("#car-tab-transfers").click(); ok(pg.locator(".lr-car-deal .lr-pic").count() > 5 and pg.evaluate("() => document.querySelector('.lr-car-body').scrollWidth <= 390"), "Fotos im Transfermarkt, passt aufs Handy")
