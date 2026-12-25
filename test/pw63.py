@@ -10,7 +10,7 @@ def state(pg):
     pg.wait_for_timeout(900); return json.loads(pg.evaluate("() => localStorage.getItem('ligarechner:v2')"))
 def swap_hurt(pg):
     # Verletzte aus der ersten Halbzeit von Hand auswechseln
-    if not pg.locator("#car-second").is_disabled(): return 0
+    if not pg.locator("#car-problem").count(): return 0
     names = pg.locator("#car-problem").inner_text().split(": ", 1)[1].split(". Unter")[0].split(", ")
     pg.locator("#car-tab-aufstellung").click()
     for n in names:
@@ -22,8 +22,13 @@ def swap_hurt(pg):
         dot.click(); bank.first.click()
     pg.locator("#car-tab-spiel").click()
     return len(names)
+def overtime(pg):
+    if pg.locator("#car-et").count():
+        swap_hurt(pg)
+        if pg.locator("#car-tab-spiel").count(): pg.locator("#car-tab-spiel").click()
+        pg.locator("#car-et").click(); pg.locator("#car-skip").click()
 def play(pg):
-    pg.locator("#car-tab-spiel").click(); pg.locator("#car-kickoff").click(); pg.locator("#car-skip").click(); swap_hurt(pg); pg.locator("#car-second").click(); pg.locator("#car-skip").click(); pg.locator("#car-finish").click(); pg.wait_for_timeout(60)
+    pg.locator("#car-tab-spiel").click(); pg.locator("#car-kickoff").click(); pg.locator("#car-skip").click(); swap_hurt(pg); pg.locator("#car-second").click(); pg.locator("#car-skip").click(); overtime(pg); pg.locator("#car-finish").click(); pg.wait_for_timeout(60)
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={"width": 1200, "height": 900}).new_page(); perr = []
     pg.on("pageerror", lambda e: (perr.append(str(e)), print("PAGEERROR", e)))
