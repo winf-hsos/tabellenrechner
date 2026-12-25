@@ -17,10 +17,10 @@ with sync_playwright() as p:
     pg = open_with(b, None, perr)
     pg.locator("#car-sec").select_option("de"); pg.locator("#car-lg").select_option("bl3"); pg.locator("#car-start").click(); pg.wait_for_selector("#car-go")
     c = state(pg)["career"]; club = c["club"]; ok(5 <= c["rep"] <= 70 and c["jobs"] == [], f"Start bei {club}, Ruf {c['rep']}")
-    pg.locator('[data-press="mutig"]').click()
+    pg.locator("#car-press summary").click(); pg.locator('[data-press="mutig"]').click()
     ok("Wir spielen auf Sieg" in pg.locator("#car-press").inner_text() and state(pg)["career"]["press"]["key"] == "mutig", "Pressekonferenz")
     before = state(pg)["career"]
-    pg.locator("#car-board-money").click(); c = state(pg)["career"]
+    pg.locator("#car-board summary").click(); pg.locator("#car-board-money").click(); c = state(pg)["career"]
     ok(c["talk"] == "2026/27" and c["trust"] == before["trust"] - 5 and pg.locator("#car-board-money").count() == 0, f"Vorstand: {c['inbox'][0]}")
     for _ in range(4):
         pg.locator("#car-tab-aufstellung").click(); pg.locator("#car-best").click()
