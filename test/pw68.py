@@ -124,7 +124,7 @@ with sync_playwright() as p:
     for i in range(3): play(pg)
     ok(state(pg)["cup"]["label"] == "2027/28", "neuer Pokal in Saison 2")
     # zweiter Trainer
-    pg.locator("#car-new-slot").click(); pg.locator("#car-name").fill("Papa")
+    pg.locator("#car-tab-laufbahn").click(); pg.locator("#car-new-slot").click(); pg.locator("#car-name").fill("Papa")
     pg.locator("#car-sec").select_option("de"); pg.locator("#car-lg").select_option(at)
     ok(club not in pg.locator("#car-club").inner_text(), "Verein von Nico ist vergeben")
     club2 = pg.locator("#car-club").input_value(); pg.locator("#car-start").click(); pg.wait_for_selector("#car-go")
@@ -140,11 +140,11 @@ with sync_playwright() as p:
     t = pg.locator("#car-fame").inner_text(); ok("Nico" in t and "Papa" in t, "Ruhmeshalle zeigt beide")
     ok(pg.evaluate("() => document.querySelector('.lr-car-body').scrollWidth <= 390"), "Ruhmeshalle passt aufs Handy")
     pg.screenshot(path="car_f.png")
-    pg.locator("#car-quit").click(); pg.locator("#car-quit-yes").click(); d = state(pg)
+    pg.locator("#car-tab-laufbahn").click(); pg.locator("#car-quit").click(); pg.locator("#car-quit-yes").click(); d = state(pg)
     ok(d["career"]["name"] == "Papa" and not d["careers"] and d["careerFame"][0]["name"] == "Nico", "Nico beendet, kommt in die Ruhmeshalle")
     # England und MLS: Saisonwechsel
     for sec, lgid in (("en", "ch"), ("us", "usa1")):
-        pg.locator("#car-quit").click(); pg.locator("#car-quit-yes").click()
+        pg.locator("#car-tab-laufbahn").click(); pg.locator("#car-quit").click(); pg.locator("#car-quit-yes").click()
         pg.locator("#car-sec").select_option(sec); pg.locator("#car-lg").select_option(lgid); cl = pg.locator("#car-club").input_value()
         pg.locator("#car-start").click(); pg.wait_for_selector("#car-go")
         label = state(pg)["active"][lgid]["label"]

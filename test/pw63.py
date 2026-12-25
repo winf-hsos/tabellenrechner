@@ -102,7 +102,7 @@ with sync_playwright() as p:
     pg.set_viewport_size({"width": 390, "height": 800}); pg.wait_for_timeout(200)
     ok(pg.evaluate("() => document.querySelector('.lr-car-body').scrollWidth <= 390"), "passt aufs Handy")
     pg.locator("#car-tab-aufstellung").click(); pg.screenshot(path="car_h.png")
-    pg.locator("#car-quit").click(); pg.locator("#car-quit-yes").click(); ok(state(pg)["career"] is None, "Karriere beenden")
+    pg.locator("#car-tab-laufbahn").click(); pg.locator("#car-quit").click(); pg.locator("#car-quit-yes").click(); ok(state(pg)["career"] is None, "Karriere beenden")
     ok(not perr, f"keine JS-Fehler {perr[:2]}")
     b.close()
 print("Fehler:", errs)
