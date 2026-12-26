@@ -41,9 +41,15 @@ with sync_playwright() as p:
     pg.locator("#car-best").click(); best = xi(); pg.locator("#car-fresh").click(); fresh = xi()
     avg = lambda l: sum(c["fit"].get(n, 100) for n in l) / len(l)
     ok(len(fresh) == 11 and avg(fresh) >= avg(best), f"Frische Elf: Fitness {avg(best):.0f} → {avg(fresh):.0f}, {len(set(fresh)-set(best))} Wechsel")
+    pg.locator("#car-tab-buero").click(); pg.locator("#car-mini-all").click()
+    rows = pg.locator("#car-table tbody tr")
+    ok(rows.count() == 18 and pg.locator('#car-table tr[data-me="1"]').count() == 1 and "FC Bayern" in pg.locator('#car-table tr[data-me="1"]').inner_text(), "ganze Tabelle mit eigenem Verein markiert")
+    ok(sum(int(x) for x in pg.locator("#car-table td.pkt").all_inner_texts()) > 0, "Punkte aus der laufenden Saison")
     pg.screenshot(path="car_3.png")
+    pg.locator("#car-tbl-home").click(); ok(rows.count() == 18, "Heimtabelle")
+    pg.locator("#car-tbl-total").click(); pg.locator("#car-tbl-lg").select_option("bl2"); ok(rows.count() == 18 and pg.locator('#car-table tr[data-me="1"]').count() == 0, "andere Liga")
     pg.locator("#car-tab-laufbahn").click(); ok(pg.locator("#car-saves #car-new-slot").count() == 1 and pg.locator("#car-saves #car-quit").count() == 1, "Spielstand unter Laufbahn")
-    for k in ("buero", "spiel", "aufstellung", "kader", "transfers", "verein", "finanzen", "laufbahn"):
+    for k in ("buero", "spiel", "tabelle", "aufstellung", "kader", "transfers", "verein", "finanzen", "laufbahn"):
         pg.locator(f"#car-tab-{k}").click()
         if pg.evaluate("() => document.querySelector('.lr-car-body').scrollWidth > 390"): ok(False, f"{k} zu breit")
     ok(True, "alle Reiter geprüft")

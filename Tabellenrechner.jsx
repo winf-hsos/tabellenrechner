@@ -14679,12 +14679,14 @@ div.lr-name { display: flex; align-items: center; }
 .lr-car-trust { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 70px auto; align-items: center; gap: 8px; }
 .lr-car-trust div { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .lr-car-trust i { display: block; height: 100%; }
-.lr-car-tabs { position: sticky; top: -14px; z-index: 5; background: var(--board); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 6px 0; margin-bottom: 8px; }
+.lr-car-tabs { position: sticky; top: -14px; z-index: 5; background: var(--board); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 6px 0; margin-bottom: 8px; }
 .lr-car-tabs button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--board-2); color: var(--chalk-dim); font-size: 12px; }
 .lr-car-tabs button span { font-size: 17px; line-height: 1.2; }
 .lr-car-tabs button[data-on="1"] { border-color: var(--accent); background: var(--accent-soft); color: var(--chalk); font-weight: 600; }
-@media (min-width: 761px) { .lr-car-tabs { grid-template-columns: repeat(8, minmax(0, 1fr)); } .lr-car-head { grid-template-columns: auto minmax(0, 1fr) 340px; } .lr-car-trust { grid-column: auto; } }
+@media (min-width: 761px) { .lr-car-tabs { grid-template-columns: repeat(9, minmax(0, 1fr)); } .lr-car-head { grid-template-columns: auto minmax(0, 1fr) 340px; } .lr-car-trust { grid-column: auto; } }
 .lr-car-slot { max-width: 170px; }
+.lr-car-table-head { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.lr-car-table .lr-tbl tr[data-me="1"] td { background: var(--accent-soft); font-weight: 700; }
 .lr-car-next-btn { display: block; width: 100%; margin: 6px 0 10px; font-size: 16px; }
 .lr-car-start label.lr-car-check { justify-content: flex-start; }
 .lr-car-hero { border-color: var(--accent); }
@@ -14946,7 +14948,7 @@ function TeamMeta({ rank, strength, onStrength, onOpen, onKader, onSet, name }) 
   );
 }
 
-function Table({ rows, leagueId, strengths, compact, tags, big }) {
+function Table({ rows, leagueId, strengths, compact, tags, big, me, plain }) {
   const n = rows.length;
   const hide = big ? "" : "lr-hide-sm";
   return (
@@ -14970,9 +14972,9 @@ function Table({ rows, leagueId, strengths, compact, tags, big }) {
           {rows.map((r) => {
             const z = zoneFor(leagueId, r.pos, n);
             return (
-              <tr key={r.idx != null ? r.idx : r.name}>
+              <tr key={r.idx != null ? r.idx : r.name} data-me={me && r.name === me ? "1" : undefined}>
                 <td className="pos" style={{ "--zc": z ? ZONE_META[z].color : "transparent" }}>{r.pos}</td>
-                <td className="name"><Logo name={r.name} /><TeamLink name={r.name} />{tags && tags[r.idx] ? <span className="lr-ctag">{tags[r.idx]}</span> : null}{(!compact || big) && <Form form={r.form} />}</td>
+                <td className="name"><Logo name={r.name} />{plain ? <span>{r.name}</span> : <TeamLink name={r.name} />}{tags && tags[r.idx] ? <span className="lr-ctag">{tags[r.idx]}</span> : null}{(!compact || big) && <Form form={r.form} />}</td>
                 {strengths ? <td className={`str ${hide}`}>{strengths[r.idx]}</td> : null}
                 <td className="c-sp">{r.sp}</td>
                 <td className={hide}>{r.s}</td>
@@ -24042,6 +24044,8 @@ function CareerScreen({ data, setData, onClose, onGoLeague, onBeforeBig }) {
   const [askSeason, setAskSeason] = useState(false);
   const [sel, setSel] = useState(null); // angetippter Spieler in der Aufstellung
   const [view, setView] = useState(() => (data.career && data.career.live ? "spiel" : "buero"));
+  const [tblLg, setTblLg] = useState("");
+  const [tblMode, setTblMode] = useState("total");
   useEffect(() => {
     const h = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", h);
@@ -24761,6 +24765,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague, onBeforeBig }) {
             {table.slice(from, from + 5).map((r, i) => (
               <div className="lr-car-row" key={r.name} data-me={r.name === c.club ? "1" : "0"}><span>{from + i + 1}. {r.name}</span><b>{r.pkt} Pkt</b></div>
             ))}
+            <button className="lr-btn lr-btn-sm" id="car-mini-all" onClick={() => { setTblLg(""); setView("tabelle"); }}>Ganze Tabelle</button>
           </div>
           {next && !live && (
             <details className="lr-k-card" id="car-press">
@@ -24801,6 +24806,30 @@ function CareerScreen({ data, setData, onClose, onGoLeague, onBeforeBig }) {
     ),
     aufstellung: next ? <div className="lr-car-one">{lineupCard}<div className="lr-k-card"><small>Taktik</small>{tactics}</div></div> : overCard,
     spiel: next ? <div className="lr-car-one">{matchCard}{(halftime || paused || toET) && lineupCard}</div> : overCard,
+    tabelle: (() => {
+      const lgs = COUNTRY[at.sec].leagues.filter((l) => data.active[l.id]);
+      const id = lgs.some((l) => l.id === tblLg) ? tblLg : at.id;
+      const se = data.active[id];
+      const own = id === at.id;
+      const games = own ? fixtures : makeFixtures(se.teams.length, se.seed);
+      const rows = tblMode === "total" ? computeTable(se.teams, games, se.results).map((r, i) => ({ ...r, pos: i + 1 })) : partialTable(se.teams, games, se.results, tblMode);
+      return (
+        <div className="lr-k-card lr-car-table" id="car-table">
+          <small>Tabelle {se.label}</small>
+          <div className="lr-car-table-head">
+            {lgs.length > 1 && (
+              <select className="lr-select" id="car-tbl-lg" value={id} onChange={(e) => setTblLg(e.target.value)}>
+                {lgs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+            )}
+            {[["total", "Gesamt"], ["home", "Heim"], ["away", "Auswärts"]].map(([k, l]) => (
+              <button key={k} className="lr-k-chip" id={`car-tbl-${k}`} data-on={tblMode === k ? "1" : "0"} onClick={() => setTblMode(k)}>{l}</button>
+            ))}
+          </div>
+          <Table rows={rows} leagueId={id} strengths={se.strengths} me={c.club} plain />
+        </div>
+      );
+    })(),
     kader: squadCard,
     verein: clubView,
     transfers: c.money == null ? null : <CareerMarket data={data} setData={setData} at={at} locked={!!live} win={win} />,
@@ -24853,7 +24882,7 @@ function CareerScreen({ data, setData, onClose, onGoLeague, onBeforeBig }) {
         </div>
       </div>
       <div className="lr-car-tabs" role="tablist">
-        {[["buero", "🏠", "Büro"], ["spiel", "⚽", "Spiel"], ["aufstellung", "📋", "Aufstellung"], ["kader", "👥", "Kader"], ["transfers", "💶", "Transfers"], ["verein", "🏟️", "Verein"], ["finanzen", "💰", "Finanzen"], ["laufbahn", "🏆", "Laufbahn"]].map(([k, icon, l]) => (
+        {[["buero", "🏠", "Büro"], ["spiel", "⚽", "Spiel"], ["tabelle", "📊", "Tabelle"], ["aufstellung", "📋", "Aufstellung"], ["kader", "👥", "Kader"], ["transfers", "💶", "Transfers"], ["verein", "🏟️", "Verein"], ["finanzen", "💰", "Finanzen"], ["laufbahn", "🏆", "Laufbahn"]].map(([k, icon, l]) => (
           <button key={k} role="tab" aria-selected={view === k} id={`car-tab-${k}`} data-on={view === k ? "1" : "0"} onClick={() => setView(k)}><span aria-hidden="true">{icon}</span>{l}</button>
         ))}
       </div>
