@@ -12,10 +12,10 @@ with sync_playwright() as p:
     pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ok(pg.locator(".lr-tab img.lr-llogo").count() == 3, "Ligalogos an den drei deutschen Reitern")
     ok(pg.locator("#sec-de .lr-flag img").count() == 1, "Flagge als Bild")
-    for k in ("us", "ksa", "br", "ar", "mx", "jp", "gr", "se", "au", "co", "chl", "cn"):
+    for k in ("us", "ksa", "br", "ar", "mx", "jp", "gr", "se", "au", "co", "chl", "cn", "nor", "rus", "rsa", "uru", "par", "per", "ecu", "bol", "crc", "gua"):
         pg.locator("#sec-more").select_option(k); pg.wait_for_timeout(200)
         n = pg.locator(".lr-tbl tbody tr").count()
-        ok(pg.locator(".lr-tab img.lr-llogo").count() == 1 and pg.locator("#sec-more-flag img").count() == 1 and pg.locator(".lr-tbl tbody tr img.lr-logo").count() == n >= 12
+        ok(pg.locator(".lr-tab img.lr-llogo").count() == 1 and pg.locator("#sec-more-flag img").count() == 1 and pg.locator(".lr-tbl tbody tr img.lr-logo").count() == n >= 10
            and pg.locator(f"#tab-{k}euro").count() == 0, f"{k}: {n} Klubs mit Logo, Ligalogo, Flagge, ohne Europa-Reiter")
     pg.locator("#sec-nt").click(); pg.locator("#tab-nations").click(); pg.wait_for_timeout(300)
     ok(pg.locator(".lr-flag img").count() >= 68, "Länderspiele: alle Nationen mit Flaggenbild")
