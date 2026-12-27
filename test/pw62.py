@@ -12,7 +12,7 @@ with sync_playwright() as p:
     pg.goto(D + "index.html#liga"); pg.wait_for_selector(".lr-tab")
     ok(pg.locator(".lr-tab img.lr-llogo").count() == 3, "Ligalogos an den drei deutschen Reitern")
     ok(pg.locator("#sec-de .lr-flag img").count() == 1, "Flagge als Bild")
-    for k in ("us", "ksa", "br", "ar", "mx", "jp", "gr", "se", "au", "co", "chl", "cn", "nor", "rus", "rsa", "uru", "par", "per", "ecu", "bol", "crc", "gua"):
+    for k in ("us", "ksa", "br", "ar", "mx", "jp", "gr", "se", "au", "co", "chl", "cn", "nor", "rus", "rsa", "uru", "par", "per", "ecu", "bol", "crc", "gua", "pol", "cze", "cro", "srb", "ukr", "rou", "hun", "kor", "isr", "bul"):
         pg.locator("#sec-more").select_option(k); pg.wait_for_timeout(200)
         n = pg.locator(".lr-tbl tbody tr").count()
         ok(pg.locator(".lr-tab img.lr-llogo").count() == 1 and pg.locator("#sec-more-flag img").count() == 1 and pg.locator(".lr-tbl tbody tr img.lr-logo").count() == n >= 10
