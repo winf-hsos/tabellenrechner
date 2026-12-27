@@ -11082,7 +11082,7 @@ const REAL_SQUADS = {
   },
   "Lech Posen": {
     TW: ["Mateusz Lis", "Wiktor Obremski"],
-    ABW: ["Joel Pereira", "Michał Gurgul", "Mateusz Skrzypczak", "Terry Yegbe", "Wojciech Mońka", "João Moutinho"],
+    ABW: ["Joel Pereira", "Michał Gurgul", "Mateusz Skrzypczak", "Terry Yegbe", "Wojciech Mońka", "J. Moutinho"],
     MF: ["Antoni Kozubal", "Radosław Murawski", "Patrik Wålemark", "Pablo Rodríguez", "Filip Jagiełło", "Leo Bengtsson"],
     ST: ["Mikael Ishak", "Yannick Agnero", "Luis Palma", "Allahyar Sayyadmanesh"],
   },
